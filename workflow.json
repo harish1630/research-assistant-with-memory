@@ -1,0 +1,62 @@
+{
+  "name": "Research Assistant - URL Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "add-url",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b152b146-90b4-4fa3-a738-4dff2067041d",
+      "name": "Webhook",
+      "webhookId": "419a0a65-8695-485b-aa4c-5d684c8f53a2"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "5f69c0b5-91ab-4e0c-9906-0f1b71dd0b64",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "f85fdffd-8f58-4b22-b0cf-9cdfc163fd64",
+  "meta": {
+    "instanceId": "6ae62f870e3e907dd650f3f7c05a766812e0e0f76e5e26e0a632a3cce454e13e"
+  },
+  "nodeGroups": [],
+  "id": "k5JlnKd6ZXtN4LM3",
+  "tags": []
+}
