@@ -1,12 +1,16 @@
+
+import streamlit as st
+import requests
+import time
+
 from ingestion.scraper import scrape_url
 from ingestion.chunker import chunk_text
 from ai.embeddings import generate_embedding
 from database.storage import store_chunk, search_similar_chunks
-import streamlit as st
-import requests
-import time
 from ai.context_builder import build_context
 from ai.claude_client import generate_answer
+from reports.pdf_export import generate_pdf
+
 
 st.set_page_config(
     page_title="Research Assistant With Memory",
@@ -15,6 +19,9 @@ st.set_page_config(
 )
 
 st.title("📚 Research Assistant With Memory")
+
+if "qa_history" not in st.session_state:
+    st.session_state.qa_history = []
 
 st.write(
     "Add research URLs and ask questions across all your sources."
@@ -27,11 +34,9 @@ url = st.text_input(
     placeholder="https://example.com/article"
 )
 
-
 if st.button("Add URL"):
     if url:
         try:
-            # Send URL to n8n
             response = requests.post(
                 "https://haxx.app.n8n.cloud/webhook-test/add-url",
                 json={"url": url},
@@ -39,35 +44,30 @@ if st.button("Add URL"):
             )
             response.raise_for_status()
 
-            # Scrape webpage
             result = scrape_url(url)
-
-            # Split content into chunks
             chunks = chunk_text(result["content"])
 
-            # Generate embeddings and store chunks
             for chunk in chunks:
-                 vector = generate_embedding(chunk)
+                vector = generate_embedding(chunk)
 
-            store_chunk(
-        url=result["url"],
-        title=result["title"],
-        content=chunk,
-        embedding=vector
-    )
+                store_chunk(
+                    url=result["url"],
+                    title=result["title"],
+                    content=chunk,
+                    embedding=vector
+                )
 
-            time.sleep(1.2)
+                time.sleep(1.2)
+
             st.success(
                 f"Successfully processed and stored {len(chunks)} chunks!"
             )
 
         except Exception as error:
             st.error(f"Processing failed: {error}")
-
     else:
         st.warning("Please enter a URL.")
 
-        
 st.divider()
 
 st.header("Ask Your Research Assistant")
@@ -77,22 +77,20 @@ question = st.text_input(
     placeholder="What is cybersecurity?"
 )
 
-
 if st.button("Ask Question"):
     if question:
         try:
-            # Generate question embedding
             query_embedding = generate_embedding(question)
-
-            # Retrieve relevant chunks from Supabase
             results = search_similar_chunks(query_embedding)
 
             if results:
-                # Build context with source URLs
                 context = build_context(results)
-
-                # Generate answer using Groq
                 answer = generate_answer(question, context)
+
+                st.session_state.qa_history.append({
+                    "question": question,
+                    "answer": answer
+                })
 
                 st.subheader("Answer")
                 st.markdown(answer)
@@ -102,8 +100,19 @@ if st.button("Ask Question"):
 
         except Exception as error:
             st.error(f"Question processing failed: {error}")
-
     else:
         st.warning("Please enter a question.")
 
-   
+        
+if st.session_state.qa_history:
+    st.divider()
+    st.header("Download Your Research Session")
+
+    pdf_data = generate_pdf(st.session_state.qa_history)
+
+    st.download_button(
+        label="📄 Download Q&A Session as PDF",
+        data=pdf_data,
+        file_name="research_assistant_session.pdf",
+        mime="application/pdf"
+    )

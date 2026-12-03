@@ -5,3 +5,5 @@ google-genai
 anthropic
 requests
 beautifulsoup4
+groq
+reportlab
