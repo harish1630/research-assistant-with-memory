@@ -4,7 +4,13 @@ from bs4 import BeautifulSoup
 
 
 def scrape_url(url):
-    response = requests.get(url, timeout=20)
+    response = requests.get(
+    url,
+    headers={
+        "User-Agent": "ResearchAssistant/1.0 (Educational Research Project)"
+    },
+    timeout=20
+)
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
