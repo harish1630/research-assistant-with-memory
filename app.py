@@ -6,7 +6,7 @@ import time
 from ingestion.scraper import scrape_url
 from ingestion.chunker import chunk_text
 from ai.embeddings import generate_embedding
-from database.storage import store_chunk, search_similar_chunks
+from database.storage import store_chunk, search_similar_chunks, url_exists
 from ai.context_builder import build_context
 from ai.claude_client import generate_answer
 from reports.pdf_export import generate_pdf
@@ -37,8 +37,11 @@ url = st.text_input(
 if st.button("Add URL"):
     if url:
         try:
+            if url_exists(url):
+                st.warning("This URL has already been added!")
+                st.stop()
             response = requests.post(
-                "https://haxx.app.n8n.cloud/webhook-test/add-url",
+                "https://haxx.app.n8n.cloud/webhook/add-url",
                 json={"url": url},
                 timeout=30
             )
@@ -56,8 +59,6 @@ if st.button("Add URL"):
                     content=chunk,
                     embedding=vector
                 )
-
-                time.sleep(1.2)
 
             st.success(
                 f"Successfully processed and stored {len(chunks)} chunks!"
