@@ -37,10 +37,15 @@ export interface ChatResponse {
 }
 
 export interface ChatTurn {
+  id: string;
   question: string;
   answer: string;
   sources: CitedSource[];
   createdAt: string;
+}
+
+export interface ChatHistoryResponse {
+  history: ChatTurn[];
 }
 
 export interface ChatSession {
@@ -89,10 +94,24 @@ export async function ingestSource(url: string): Promise<{
   });
 
   if (res.status === 409) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      url?: string;
+      title?: string;
+      chunks_stored?: number;
+    };
     return {
       ok: false,
       duplicate: true,
-      error: await parseErrorMessage(res, "This URL has already been added!"),
+      error: body.error || "This URL has already been added!",
+      data: body.url
+        ? {
+            status: "duplicate",
+            url: body.url,
+            title: body.title || body.url,
+            chunks_stored: body.chunks_stored ?? 0,
+          }
+        : undefined,
     };
   }
 
@@ -109,21 +128,92 @@ export async function ingestSource(url: string): Promise<{
 
 export async function askQuestion(
   question: string,
-  matchCount = 5
-): Promise<ChatResponse> {
-  const res = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, match_count: matchCount }),
-  });
+  matchCount = 5,
+  onDelta?: (text: string) => void
+): Promise<ChatTurn> {
+  let lastError: Error | undefined;
 
-  if (!res.ok) {
-    throw new Error(
-      await parseErrorMessage(res, "Question processing failed.")
-    );
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let receivedEvent = false;
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, match_count: matchCount, stream: true }),
+      });
+
+      if (!res.ok) {
+        throw new Error(await parseErrorMessage(res, "Question processing failed."));
+      }
+      if (!res.body) throw new Error("The chat stream is unavailable.");
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let completedTurn: ChatTurn | undefined;
+
+      const handleLine = (line: string) => {
+        if (!line.trim()) return;
+        const event = JSON.parse(line) as {
+          type?: string;
+          text?: string;
+          error?: string;
+          id?: string;
+          createdAt?: string;
+          question?: string;
+          answer?: string;
+          sources?: CitedSource[];
+        };
+        receivedEvent = true;
+        if (event.type === "delta" && typeof event.text === "string") {
+          onDelta?.(event.text);
+        } else if (event.type === "error") {
+          throw new Error(event.error || "Question processing failed.");
+        } else if (
+          event.type === "done" &&
+          typeof event.id === "string" &&
+          typeof event.createdAt === "string" &&
+          typeof event.question === "string" &&
+          typeof event.answer === "string" &&
+          Array.isArray(event.sources)
+        ) {
+          completedTurn = {
+            id: event.id,
+            createdAt: event.createdAt,
+            question: event.question,
+            answer: event.answer,
+            sources: event.sources,
+          };
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) handleLine(line);
+        if (done) break;
+      }
+      if (buffer.trim()) handleLine(buffer);
+      if (!completedTurn) throw new Error("The chat stream ended before the answer was saved.");
+      return completedTurn;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error("Question processing failed.");
+      // Retry once only before any stream event arrives, so partial answers are never duplicated.
+      if (receivedEvent || attempt > 0) throw lastError;
+    }
   }
 
-  return (await res.json()) as ChatResponse;
+  throw lastError ?? new Error("Question processing failed.");
+}
+
+export async function fetchHistory(): Promise<ChatHistoryResponse> {
+  const res = await fetch("/api/history", { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, "Failed to load chat history."));
+  }
+  return (await res.json()) as ChatHistoryResponse;
 }
 
 export async function downloadSessionPdf(

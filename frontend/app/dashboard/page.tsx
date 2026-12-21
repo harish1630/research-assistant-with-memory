@@ -1,50 +1,184 @@
+"use client";
 
-import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-
-async function DashboardContent() {
-  await connection();
-
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error || !user) {
-    redirect("/");
-  }
-
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 p-6">
-      <div className="w-full max-w-xl rounded-2xl bg-white p-8 text-center shadow-lg">
-        <div className="mb-4 text-4xl">✧</div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          Welcome to Research Assistant!
-        </h1>
-        <p className="mt-3 text-slate-600">
-          Google authentication successful.
-        </p>
-        <div className="mt-6 rounded-xl bg-slate-50 p-4 text-left">
-          <p className="text-xs font-semibold uppercase text-slate-400">
-            Signed-in account
-          </p>
-          <p className="mt-2 font-medium text-slate-800">
-            {user.email}
-          </p>
-        </div>
-      </div>
-    </main>
-  );
-}
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  askQuestion,
+  fetchHistory,
+  fetchSources,
+  type ChatTurn,
+} from "@/lib/api";
 
 export default function Dashboard() {
+  const [question, setQuestion] = useState("");
+  const [historyCount, setHistoryCount] = useState(0);
+  const [sourceCount, setSourceCount] = useState(0);
+  const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [partialAnswer, setPartialAnswer] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    void Promise.all([fetchSources(), fetchHistory()])
+      .then(([sourceData, historyData]) => {
+        setSourceCount(sourceData.sources.length);
+        setHistoryCount(historyData.history.length);
+        setHistory(historyData.history);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Failed to load workspace.");
+      });
+  }, []);
+
+  const handleAskQuestion = async () => {
+    setLoading(true);
+    setPartialAnswer("");
+    setError("");
+
+    try {
+      const turn = await askQuestion(question.trim(), 5, (text) => {
+        setPartialAnswer((previous) => previous + text);
+      });
+      setHistory((previous) => [turn, ...previous]);
+      setHistoryCount((count) => count + 1);
+      setQuestion("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Question processing failed.");
+    } finally {
+      setLoading(false);
+      setPartialAnswer("");
+    }
+  };
+
   return (
-    <Suspense fallback={<p className="p-8 text-center">Loading dashboard...</p>}>
-      <DashboardContent />
-    </Suspense>
+    <div className="mx-auto max-w-5xl">
+      <header>
+        <p className="text-sm text-slate-500">Workspace / Overview</p>
+        <h1 className="mt-2 text-3xl font-bold">Research Workspace</h1>
+        <p className="mt-2 text-slate-500">
+          Your research and conversations, saved in one place.
+        </p>
+      </header>
+
+      {error && (
+        <div role="alert" className="mt-6 rounded-xl bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="mt-10 grid gap-5 md:grid-cols-2">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6">
+          <p className="text-sm font-medium text-slate-500">Knowledge Sources</p>
+          <p className="mt-3 text-3xl font-bold">{sourceCount}</p>
+          <p className="mt-2 text-sm text-slate-400">Saved research sources.</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-6">
+          <p className="text-sm font-medium text-slate-500">Research Questions</p>
+          <p className="mt-3 text-3xl font-bold">{historyCount}</p>
+          <p className="mt-2 text-sm text-slate-400">Saved conversations.</p>
+        </div>
+      </div>
+
+      <section className="mt-8 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-5">
+          <div>
+            <h2 className="text-xl font-semibold">Research chat</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Recent saved questions help the assistant keep context.
+            </p>
+          </div>
+          <Link
+            href="/dashboard/history"
+            className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
+          >
+            View saved chats
+          </Link>
+        </div>
+
+        <div
+          aria-live="polite"
+          className="max-h-[55vh] min-h-56 space-y-6 overflow-y-auto p-6"
+        >
+          {history.length === 0 && !loading && (
+            <p className="py-12 text-center text-sm text-slate-500">
+              Ask your first question to start a saved research chat.
+            </p>
+          )}
+          {[...history].reverse().map((turn) => (
+            <article key={turn.id} className="space-y-4">
+              <div className="ml-auto max-w-[85%] rounded-2xl bg-indigo-50 px-4 py-3">
+                <p className="whitespace-pre-wrap text-sm text-slate-800">
+                  {turn.question}
+                </p>
+              </div>
+              <div className="max-w-[90%]">
+                <p className="whitespace-pre-wrap text-sm leading-7 text-slate-700">
+                  {turn.answer}
+                </p>
+                {turn.sources.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {turn.sources.map((source) => (
+                      <a
+                        key={source.url}
+                        href={source.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="max-w-full truncate rounded-full border border-slate-200 px-3 py-1 text-xs text-indigo-600 hover:bg-indigo-50"
+                        title={source.title}
+                      >
+                        {source.title}
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+          {loading && (
+            <div role="status" className="space-y-2 text-sm text-slate-500">
+              <p>{partialAnswer ? "Writing answer..." : "Searching your sources and recent chats..."}</p>
+              {partialAnswer && (
+                <p className="whitespace-pre-wrap leading-7 text-slate-700">{partialAnswer}</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <form
+          className="border-t border-slate-100 p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (question.trim() && !loading) {
+              void handleAskQuestion();
+            }
+          }}
+        >
+          <label htmlFor="research-question" className="sr-only">
+            Ask a question about your research
+          </label>
+          <div className="flex items-end gap-3 rounded-2xl border border-slate-300 p-2 focus-within:border-indigo-500">
+            <textarea
+              id="research-question"
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="Message your research assistant..."
+              rows={2}
+              disabled={loading}
+              className="min-h-12 flex-1 resize-y border-0 bg-transparent p-2 text-sm outline-none disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={!question.trim() || loading}
+              className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {loading ? "Thinking..." : "Send"}
+            </button>
+          </div>
+          <p className="mt-2 text-center text-xs text-slate-400">
+            Answers use your saved research sources and cite supporting links.
+          </p>
+        </form>
+      </section>
+    </div>
   );
 }

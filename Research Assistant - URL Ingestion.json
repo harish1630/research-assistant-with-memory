@@ -1,0 +1,101 @@
+{
+  "name": "Research Assistant - URL Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "add-url",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0a905466-f61d-47ee-9a5c-70e5e42d2224",
+      "name": "Receive URL",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "webhookId": "0e5bb530-7e52-4e7e-95c1-4f67d02635bb"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_BACKEND_HOST/automation/ingest",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_MAKE_INGEST_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { url: $json.body.url } }}",
+        "options": {
+          "timeout": 600000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "neverError": true,
+              "includeResponseHeadersAndStatus": true
+            }
+          }
+        }
+      },
+      "id": "9006d006-f422-4d2a-b99f-2d6922348594",
+      "name": "Ingest URL with Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [260, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "d68cf67c-519c-4d83-b237-9cdcedb87279",
+      "name": "Return Backend Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [540, 0]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive URL": {
+      "main": [
+        [
+          {
+            "node": "Ingest URL with Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest URL with Backend": {
+      "main": [
+        [
+          {
+            "node": "Return Backend Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "056ae0cf-80e5-4bf0-b056-43134ccbd200",
+  "tags": []
+}

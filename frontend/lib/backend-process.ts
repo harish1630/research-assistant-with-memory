@@ -10,33 +10,39 @@ declare global {
 }
 
 export function getBackendBaseUrl(): string {
+  if (
+    process.env.NODE_ENV === "development" &&
+    process.env.ALLOW_REMOTE_BACKEND_IN_DEV !== "true"
+  ) {
+    return DEFAULT_BACKEND_URL;
+  }
   return (process.env.BACKEND_API_URL || DEFAULT_BACKEND_URL).replace(/\/$/, "");
 }
 
-function resolveDirectories(): { frontendDir: string; projectRoot: string } {
+function resolveDirectories(): { frontendDir: string; projectRoot: string; backendDir: string } {
   const cwd = process.cwd();
-  if (fs.existsSync(/*turbopackIgnore: true*/ path.join(cwd, "server", "bridge.py"))) {
+  if (fs.existsSync(/*turbopackIgnore: true*/ path.join(cwd, "backend", "server", "bridge.py"))) {
     return {
-      frontendDir: cwd,
-      projectRoot: path.resolve(cwd, ".."),
+      frontendDir: path.join(cwd, "frontend"),
+      projectRoot: cwd,
+      backendDir: path.join(cwd, "backend"),
     };
   }
 
   const nestedFrontend = path.join(cwd, "frontend");
-  if (
-    fs.existsSync(
-      /*turbopackIgnore: true*/ path.join(nestedFrontend, "server", "bridge.py")
-    )
-  ) {
+  const nestedBackend = path.join(cwd, "backend");
+  if (fs.existsSync(/*turbopackIgnore: true*/ path.join(nestedBackend, "server", "bridge.py"))) {
     return {
       frontendDir: nestedFrontend,
       projectRoot: cwd,
+      backendDir: nestedBackend,
     };
   }
 
   return {
     frontendDir: cwd,
     projectRoot: path.resolve(cwd, ".."),
+    backendDir: path.resolve(cwd, "..", "backend"),
   };
 }
 
@@ -159,9 +165,9 @@ export async function ensureBackendRunning(): Promise<void> {
         return;
       }
 
-      const { frontendDir, projectRoot } = resolveDirectories();
+      const { frontendDir, projectRoot, backendDir } = resolveDirectories();
       const pythonExe = resolvePythonExecutable(projectRoot);
-      const bridgeScript = path.join(frontendDir, "server", "bridge.py");
+      const bridgeScript = path.join(backendDir, "server", "bridge.py");
       const nextDir = path.join(frontendDir, ".next");
       const logFile = fs.existsSync(/*turbopackIgnore: true*/ nextDir)
         ? path.join(nextDir, "bridge.log")
@@ -271,7 +277,16 @@ export async function proxyToBackend(
     });
 
   try {
-    return await send();
+    const response = await send();
+    if (
+      endpointPath === "/chat" &&
+      [502, 503, 504].includes(response.status)
+    ) {
+      await response.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      return await send();
+    }
+    return response;
   } catch (error) {
     if (isTransientSocketError(error)) {
       await ensureBackendRunning();

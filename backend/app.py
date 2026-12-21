@@ -1,7 +1,5 @@
 
 import streamlit as st
-import requests
-import time
 
 from ingestion.scraper import scrape_url
 from ingestion.chunker import chunk_text
@@ -40,13 +38,6 @@ if st.button("Add URL"):
             if url_exists(url):
                 st.warning("This URL has already been added!")
                 st.stop()
-            response = requests.post(
-                "https://haxx.app.n8n.cloud/webhook/add-url",
-                json={"url": url},
-                timeout=30
-            )
-            response.raise_for_status()
-
             result = scrape_url(url)
             chunks = chunk_text(result["content"])
 

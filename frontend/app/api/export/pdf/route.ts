@@ -1,7 +1,17 @@
 import { proxyToBackend } from "@/lib/backend-process";
+import { createClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) {
+      return Response.json(
+        { error: "Please sign in to export research history." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.text();
     const upstream = await proxyToBackend("/export/pdf", {
       method: "POST",

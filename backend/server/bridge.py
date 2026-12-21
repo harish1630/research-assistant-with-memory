@@ -1,10 +1,13 @@
 from pathlib import Path
+import json
 import os
+import hmac
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+BACKEND_DIR = ROOT_DIR / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
 os.chdir(ROOT_DIR)
 
@@ -12,11 +15,11 @@ os.chdir(ROOT_DIR)
 def _configure_stdio_for_windowless():
     log_path = os.getenv("BRIDGE_LOG_FILE")
     if not log_path:
-        next_dir = Path(__file__).resolve().parent.parent / ".next"
+        next_dir = ROOT_DIR / "frontend" / ".next"
         if next_dir.exists():
             log_path = str(next_dir / "bridge.log")
         else:
-            log_path = os.devnull
+            log_path = str(ROOT_DIR / "frontend" / "bridge.log")
 
     if sys.stdout is None:
         sys.stdout = open(log_path, "a", encoding="utf-8", buffering=1)
@@ -30,19 +33,19 @@ from dotenv import load_dotenv
 
 load_dotenv(ROOT_DIR / ".env")
 
-import requests
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from ai.claude_client import generate_answer
+from ai.claude_client import generate_answer, stream_answer
 from ai.context_builder import build_context
 from ai.embeddings import generate_embedding
 from database.storage import (
     get_all_chunks,
+    get_source_chunks,
     search_similar_chunks,
     store_chunk,
     url_exists,
@@ -52,10 +55,7 @@ from ingestion.chunker import chunk_text
 from ingestion.scraper import scrape_url
 from reports.pdf_export import generate_pdf
 
-N8N_WEBHOOK_URL = os.getenv(
-    "N8N_WEBHOOK_URL",
-    "https://haxx.app.n8n.cloud/webhook/add-url",
-)
+MAKE_INGEST_TOKEN = os.getenv("MAKE_INGEST_TOKEN", "")
 
 
 def _health_check():
@@ -94,13 +94,14 @@ def _list_sources():
 
 def _ingest_source(url: str):
     if url_exists(url):
-        return {"duplicate": True, "url": url}
-
-    if N8N_WEBHOOK_URL:
-        try:
-            requests.post(N8N_WEBHOOK_URL, json={"url": url}, timeout=5)
-        except Exception:
-            pass
+        existing_chunks = get_source_chunks(url)
+        first = existing_chunks[0] if existing_chunks else {}
+        return {
+            "duplicate": True,
+            "url": url,
+            "title": first.get("title") or url,
+            "chunks_stored": len(existing_chunks),
+        }
 
     scraped = scrape_url(url)
     chunks = chunk_text(scraped["content"])
@@ -124,7 +125,7 @@ def _ingest_source(url: str):
     }
 
 
-def _ask_question(question: str, match_count: int):
+def _ask_question(question: str, match_count: int, conversation_history=None):
     query_embedding = generate_embedding(question)
     results = search_similar_chunks(query_embedding, match_count=match_count)
 
@@ -136,7 +137,11 @@ def _ask_question(question: str, match_count: int):
         }
 
     context = build_context(results)
-    answer = generate_answer(question, context)
+    answer = generate_answer(
+        question,
+        context,
+        conversation_history=conversation_history,
+    )
 
     seen_urls = set()
     sources = []
@@ -158,6 +163,61 @@ def _ask_question(question: str, match_count: int):
         "answer": answer,
         "sources": sources,
     }
+
+
+def _stream_question_events(question: str, match_count: int, conversation_history=None):
+    def emit(event):
+        return json.dumps(event, ensure_ascii=False) + "\n"
+
+    try:
+        query_embedding = generate_embedding(question)
+        results = search_similar_chunks(query_embedding, match_count=match_count)
+
+        if not results:
+            payload = {
+                "question": question,
+                "answer": "Not found in the provided sources.",
+                "sources": [],
+            }
+            yield emit({"type": "delta", "text": payload["answer"]})
+            yield emit({"type": "done", **payload})
+            return
+
+        context = build_context(results)
+        seen_urls = set()
+        sources = []
+        for item in results:
+            url = item.get("url") or ""
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                content = (item.get("content") or "").strip()
+                sources.append(
+                    {
+                        "title": item.get("title") or url,
+                        "url": url,
+                        "snippet": content[:200] + ("..." if len(content) > 200 else ""),
+                    }
+                )
+
+        answer_parts = []
+        for text in stream_answer(
+            question,
+            context,
+            conversation_history=conversation_history,
+        ):
+            answer_parts.append(text)
+            yield emit({"type": "delta", "text": text})
+
+        yield emit(
+            {
+                "type": "done",
+                "question": question,
+                "answer": "".join(answer_parts),
+                "sources": sources,
+            }
+        )
+    except Exception as exc:
+        yield emit({"type": "error", "error": f"Question processing failed: {exc}"})
 
 
 async def health(request):
@@ -195,7 +255,7 @@ async def sources_endpoint(request):
 
     if result.get("duplicate"):
         return JSONResponse(
-            {"error": "This URL has already been added!"},
+            {"error": "This URL has already been added!", **result},
             status_code=409,
         )
 
@@ -208,13 +268,47 @@ async def sources_endpoint(request):
     return JSONResponse(result, status_code=201)
 
 
+async def automation_ingest_endpoint(request):
+    expected = MAKE_INGEST_TOKEN
+    provided = request.headers.get("Authorization", "")
+    if not expected or not hmac.compare_digest(provided, f"Bearer {expected}"):
+        return JSONResponse({"error": "Unauthorized automation request."}, status_code=401)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+    url = (body.get("url") or "").strip() if isinstance(body, dict) else ""
+    if not url or not (url.startswith("http://") or url.startswith("https://")):
+        return JSONResponse({"error": "Please provide a valid http:// or https:// URL."}, status_code=400)
+
+    try:
+        result = await run_in_threadpool(_ingest_source, url)
+    except Exception as exc:
+        return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
+
+    if result.get("duplicate"):
+        return JSONResponse({"error": "This URL has already been added!", **result}, status_code=409)
+    if result.get("empty"):
+        return JSONResponse({"error": "No readable text content found at this URL.", **result}, status_code=422)
+    return JSONResponse(result, status_code=201)
+
+
 async def chat_endpoint(request):
     try:
         body = await request.json()
     except Exception:
         return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
 
-    question = (body.get("question") or "").strip()
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid request body."}, status_code=400)
+
+    raw_question = body.get("question")
+    if not isinstance(raw_question, str):
+        return JSONResponse({"error": "Please enter a question."}, status_code=400)
+
+    question = raw_question.strip()
     if not question:
         return JSONResponse({"error": "Please enter a question."}, status_code=400)
 
@@ -224,8 +318,46 @@ async def chat_endpoint(request):
     except (TypeError, ValueError):
         match_count = 5
 
+    raw_history = body.get("conversation_history", [])
+    if not isinstance(raw_history, list):
+        return JSONResponse(
+            {"error": "Conversation history must be a list."},
+            status_code=400,
+        )
+
+    conversation_history = []
+    for turn in raw_history[-6:]:
+        if not isinstance(turn, dict):
+            continue
+        previous_question = turn.get("question")
+        previous_answer = turn.get("answer")
+        if (
+            isinstance(previous_question, str)
+            and previous_question.strip()
+            and isinstance(previous_answer, str)
+            and previous_answer.strip()
+        ):
+            conversation_history.append(
+                {
+                    "question": previous_question[:2000],
+                    "answer": previous_answer[:4000],
+                }
+            )
+
+    if body.get("stream") is True:
+        return StreamingResponse(
+            _stream_question_events(question, match_count, conversation_history),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+
     try:
-        payload = await run_in_threadpool(_ask_question, question, match_count)
+        payload = await run_in_threadpool(
+            _ask_question,
+            question,
+            match_count,
+            conversation_history,
+        )
         return JSONResponse(payload)
     except Exception as exc:
         return JSONResponse(
@@ -283,6 +415,7 @@ app = Starlette(
     routes=[
         Route("/health", health, methods=["GET"]),
         Route("/sources", sources_endpoint, methods=["GET", "POST"]),
+        Route("/automation/ingest", automation_ingest_endpoint, methods=["POST"]),
         Route("/chat", chat_endpoint, methods=["POST"]),
         Route("/export/pdf", export_pdf_endpoint, methods=["POST"]),
     ]
