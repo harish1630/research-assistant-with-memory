@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useProjectWorkspace } from "@/lib/projects";
+import AnalyzerMark from "@/components/analyzer-mark";
 
 const navigation = [
   { href: "/dashboard/analytics", label: "Analytics", icon: "▥" },
@@ -73,7 +74,10 @@ export default function DashboardSidebar() {
 
   return (
     <aside className="flex w-44 shrink-0 flex-col border-r border-slate-200 bg-white p-3 sm:w-64 sm:p-6">
-      <Link href="/dashboard" className="text-xl font-bold">✧ Research AI</Link>
+      <Link href="/dashboard" className="sidebar-brand flex items-center gap-2 text-lg font-bold tracking-[0.12em]" aria-label="Analyzer dashboard">
+        <AnalyzerMark className="size-10 shrink-0 rounded-lg" />
+        <span>ANALYZER</span>
+      </Link>
       <nav aria-label="Workspace" className="mt-10 space-y-3 text-sm">
         {navigation.map((item) => {
           const active = pathname === item.href;

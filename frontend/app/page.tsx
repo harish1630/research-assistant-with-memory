@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase/client";
+import AnalyzerMark from "@/components/analyzer-mark";
 
 export default function Home() {
   const authError = useSyncExternalStore(
@@ -35,20 +36,15 @@ export default function Home() {
       <div className="page-glow page-glow-two" aria-hidden="true" />
 
       <header className="topbar">
-        <Link className="brand" href="/" aria-label="Research Assistant home">
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <path d="M7 24.5V8h4.2l9.6 11.5V8H25v16.5h-4.1L11.2 13v11.5H7Z" fill="currentColor" />
-              <circle cx="25" cy="7" r="3" fill="#FFB45E" />
-            </svg>
-          </span>
-          <span>morrow<span className="brand-period">.</span></span>
+        <Link className="brand" href="/" aria-label="Analyzer home">
+          <span className="brand-mark" aria-hidden="true"><AnalyzerMark /></span>
+          <span>ANALYZER</span>
         </Link>
-        <div className="topbar-note"><span className="status-dot" /> Your ideas, in good company</div>
-        <div className="topbar-tag">RESEARCH, REIMAGINED</div>
+        <div className="topbar-note"><span className="status-dot" /> Add and push your limits</div>
+        <div className="topbar-tag">AI RESEARCH WORKSPACE</div>
       </header>
 
-      <section className="welcome-content" aria-label="Welcome to Morrow">
+      <section className="welcome-content" aria-label="Welcome to Analyzer">
         <div className="intro-column">
           <div className="eyebrow"><span className="sparkle">✳</span> A clearer way to explore</div>
           <h1>Big questions.<br /><span>Bright ideas.</span></h1>
@@ -101,7 +97,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="page-footer"><span>MADE FOR THE QUESTIONS THAT MATTER</span><span className="footer-center"><i /> Start anywhere. Go somewhere.</span><span>© MORROW RESEARCH</span></footer>
+      <footer className="page-footer"><span>MADE FOR THE QUESTIONS THAT MATTER</span><span className="footer-center"><i /> Add and push your limits</span><span>© ANALYZER RESEARCH</span></footer>
     </main>
   );
 }
