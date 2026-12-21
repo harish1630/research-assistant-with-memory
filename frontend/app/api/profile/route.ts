@@ -1,6 +1,8 @@
 import { getVerifiedSession } from "@/lib/supabase/server";
 
-function profileFor(user: NonNullable<Awaited<ReturnType<typeof getVerifiedSession>>>["user"]) {
+type PublicProfile = { username: string; display_name: string; is_public: boolean } | null;
+
+function profileFor(user: NonNullable<Awaited<ReturnType<typeof getVerifiedSession>>>["user"], publicProfile: PublicProfile = null) {
   const metadata = user.user_metadata ?? {};
   const fallbackName = user.email?.split("@")[0] ?? "Researcher";
   const name = typeof metadata.profile_name === "string"
@@ -15,9 +17,9 @@ function profileFor(user: NonNullable<Awaited<ReturnType<typeof getVerifiedSessi
     : (user.email?.split("@")[0] ?? "researcher").toLowerCase().replace(/[^a-z0-9_]/g, "");
 
   return {
-    name,
-    username,
-    isPublic: metadata.profile_public === true,
+    name: publicProfile?.display_name ?? name,
+    username: publicProfile?.username ?? username,
+    isPublic: publicProfile?.is_public ?? metadata.profile_public === true,
     email: user.email ?? "",
   };
 }
@@ -25,7 +27,12 @@ function profileFor(user: NonNullable<Awaited<ReturnType<typeof getVerifiedSessi
 export async function GET() {
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Sign in to view your profile." }, { status: 401 });
-  return Response.json({ profile: profileFor(auth.user) });
+  const { data } = await auth.supabase
+    .from("public_profiles")
+    .select("username, display_name, is_public")
+    .eq("user_id", auth.user.id)
+    .maybeSingle();
+  return Response.json({ profile: profileFor(auth.user, data) });
 }
 
 export async function PATCH(request: Request) {
@@ -63,6 +70,22 @@ export async function PATCH(request: Request) {
     return Response.json({ error: "Profile visibility must be true or false." }, { status: 400 });
   }
 
+  const { error: profileError } = await auth.supabase
+    .from("public_profiles")
+    .upsert({
+      user_id: auth.user.id,
+      username,
+      display_name: name,
+      is_public: isPublic,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "user_id" });
+  if (profileError) {
+    const message = profileError.code === "23505"
+      ? "That username is already in use. Choose another one."
+      : profileError.message;
+    return Response.json({ error: message || "Could not save public profile settings." }, { status: profileError.code === "23505" ? 409 : 500 });
+  }
+
   const { data, error } = await auth.supabase.auth.updateUser({
     data: {
       ...auth.user.user_metadata,
@@ -75,5 +98,5 @@ export async function PATCH(request: Request) {
     return Response.json({ error: error?.message ?? "Profile update failed." }, { status: 400 });
   }
 
-  return Response.json({ profile: profileFor(data.user) });
+  return Response.json({ profile: profileFor(data.user, { username, display_name: name, is_public: isPublic }) });
 }

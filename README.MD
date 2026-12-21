@@ -52,5 +52,6 @@ Enable the PostgreSQL `vector` extension. `document_chunks` must have `url`, `ti
 2. `backend/database/user_isolation.sql`
 3. `backend/database/project_workspaces.sql`
 4. `backend/database/analytics.sql`
+5. `backend/database/public_profiles.sql`
 
-The second migration adds nullable `user_id` ownership to source chunks and creates the owner-filtered vector search RPC. The third migration creates per-account projects, adds project ownership to chunks and history, and moves existing owned rows into each account's starter project. The fourth migration creates private activity sessions, answer ratings, and project reminder settings. Existing ownerless chunks remain hidden.
+The second migration adds nullable `user_id` ownership to source chunks and creates the owner-filtered vector search RPC. The third migration creates per-account projects, adds project ownership to chunks and history, and moves existing owned rows into each account's starter project. The fourth migration creates private activity sessions, answer ratings, and project reminder settings. The fifth migration enables opt-in public profiles that expose only the display name and username. Existing ownerless chunks remain hidden.

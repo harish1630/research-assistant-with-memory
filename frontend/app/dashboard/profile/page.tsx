@@ -11,6 +11,7 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     void fetch("/api/profile", { cache: "no-store" })
@@ -44,6 +45,16 @@ export default function ProfilePage() {
     }
   };
 
+  const copyPublicLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/u/${encodeURIComponent(profile.username)}`);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("Could not copy the profile link. Copy it from the address field instead.");
+    }
+  };
+
   const initials = profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "R";
 
   return (
@@ -68,7 +79,8 @@ export default function ProfilePage() {
               <span>Make profile public</span>
               <input type="checkbox" checked={profile.isPublic} onChange={(event) => setProfile({ ...profile, isPublic: event.target.checked })} className="size-5 accent-orange-500" />
             </label>
-            <p className="py-3 text-center text-sm text-white/50">{profile.isPublic ? "Visibility preference saved. Public profile pages are not available yet." : "Only you can see your profile."}</p>
+            <p className="py-3 text-center text-sm text-white/50">{profile.isPublic ? "Your name and username can be viewed publicly. Your research data stays private." : "Only you can see your profile."}</p>
+            {profile.isPublic && <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:flex-row"><code className="min-w-0 flex-1 break-all self-center text-xs text-white/70">/u/{profile.username}</code><button type="button" onClick={copyPublicLink} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-medium hover:bg-white/10">{copied ? "Copied" : "Copy profile link"}</button></div>}
             {error && <p role="alert" className="rounded-xl bg-red-950/70 p-3 text-sm text-red-200">{error}</p>}
             {message && <p role="status" className="text-center text-sm text-emerald-300">{message}</p>}
             <button type="button" onClick={saveProfile} disabled={saving} className="w-full rounded-full bg-white py-4 font-semibold text-neutral-900 hover:bg-white/90 disabled:opacity-60">{saving ? "Saving…" : "Finish"}</button>
