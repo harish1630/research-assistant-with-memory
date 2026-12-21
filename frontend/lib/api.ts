@@ -42,6 +42,7 @@ export interface ChatTurn {
   answer: string;
   sources: CitedSource[];
   createdAt: string;
+  helpful?: boolean | null;
 }
 
 export interface ChatHistoryResponse {
@@ -215,6 +216,15 @@ export async function fetchHistory(projectId: string): Promise<ChatHistoryRespon
     throw new Error(await parseErrorMessage(res, "Failed to load chat history."));
   }
   return (await res.json()) as ChatHistoryResponse;
+}
+
+export async function saveAnswerFeedback(turnId: string, projectId: string, isHelpful: boolean): Promise<void> {
+  const res = await fetch(`/api/history/${encodeURIComponent(turnId)}/feedback`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: projectId, is_helpful: isHelpful }),
+  });
+  if (!res.ok) throw new Error(await parseErrorMessage(res, "Could not save answer feedback."));
 }
 
 export async function downloadSessionPdf(projectId: string): Promise<void> {

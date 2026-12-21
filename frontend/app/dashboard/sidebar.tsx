@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useProjectWorkspace } from "@/lib/projects";
 
 const navigation = [
+  { href: "/dashboard/analytics", label: "Analytics", icon: "▥" },
   { href: "/dashboard/projects", label: "Projects", icon: "▣" },
   { href: "/dashboard", label: "Overview", icon: "◈" },
   { href: "/dashboard/sources", label: "My Sources", icon: "▤" },

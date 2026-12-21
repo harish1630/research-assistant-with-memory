@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { downloadSessionPdf, fetchHistory, type ChatTurn } from "@/lib/api";
+import { downloadSessionPdf, fetchHistory, saveAnswerFeedback, type ChatTurn } from "@/lib/api";
 import { useProjectWorkspace } from "@/lib/projects";
 
 export default function HistoryPage() {
@@ -40,6 +40,17 @@ export default function HistoryPage() {
       await downloadSessionPdf(activeProject.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "PDF export failed.");
+    }
+  };
+
+  const handleRating = async (turnId: string, isHelpful: boolean) => {
+    if (!activeProject?.id) return;
+    setError("");
+    try {
+      await saveAnswerFeedback(turnId, activeProject.id, isHelpful);
+      setHistory((current) => current.map((turn) => turn.id === turnId ? { ...turn, helpful: isHelpful } : turn));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save answer rating.");
     }
   };
 
@@ -108,6 +119,11 @@ export default function HistoryPage() {
                   ))}
                 </div>
               )}
+              <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
+                <span>Was this helpful?</span>
+                <button type="button" aria-label="Mark answer helpful" aria-pressed={turn.helpful === true} onClick={() => void handleRating(turn.id, true)} className={`rounded-md px-2 py-1 ${turn.helpful === true ? "bg-emerald-100 text-emerald-800" : "hover:bg-slate-100"}`}>👍</button>
+                <button type="button" aria-label="Mark answer not helpful" aria-pressed={turn.helpful === false} onClick={() => void handleRating(turn.id, false)} className={`rounded-md px-2 py-1 ${turn.helpful === false ? "bg-rose-100 text-rose-800" : "hover:bg-slate-100"}`}>👎</button>
+              </div>
             </article>
           ))}
         </div>

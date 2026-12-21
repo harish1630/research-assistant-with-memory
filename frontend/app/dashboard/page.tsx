@@ -6,6 +6,7 @@ import {
   askQuestion,
   fetchHistory,
   fetchSources,
+  saveAnswerFeedback,
   type ChatTurn,
 } from "@/lib/api";
 import { useProjectWorkspace } from "@/lib/projects";
@@ -69,6 +70,17 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
       setPartialAnswer("");
+    }
+  };
+
+  const handleRating = async (turnId: string, isHelpful: boolean) => {
+    const projectId = activeProject?.id;
+    if (!projectId) return;
+    try {
+      await saveAnswerFeedback(turnId, projectId, isHelpful);
+      setHistory((current) => current.map((turn) => turn.id === turnId ? { ...turn, helpful: isHelpful } : turn));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save answer rating.");
     }
   };
 
@@ -153,6 +165,11 @@ export default function Dashboard() {
                     ))}
                   </div>
                 )}
+                <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
+                  <span>Helpful?</span>
+                  <button type="button" aria-label="Mark answer helpful" aria-pressed={turn.helpful === true} onClick={() => void handleRating(turn.id, true)} className={`rounded-md px-2 py-1 ${turn.helpful === true ? "bg-emerald-100 text-emerald-800" : "hover:bg-slate-100"}`}>👍</button>
+                  <button type="button" aria-label="Mark answer not helpful" aria-pressed={turn.helpful === false} onClick={() => void handleRating(turn.id, false)} className={`rounded-md px-2 py-1 ${turn.helpful === false ? "bg-rose-100 text-rose-800" : "hover:bg-slate-100"}`}>👎</button>
+                </div>
               </div>
             </article>
           ))}

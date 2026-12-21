@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import DashboardSidebar from "./sidebar";
 import { createClient } from "@/lib/supabase/server";
 import { ProjectWorkspaceProvider } from "@/lib/projects";
+import ActivityTracker from "./activity-tracker";
 
 export const instant = false;
 
@@ -29,6 +30,7 @@ export default async function DashboardLayout({
   return (
     <main className="flex min-h-screen bg-slate-50 text-slate-900">
       <ProjectWorkspaceProvider>
+        <ActivityTracker />
         <DashboardSidebar />
         <section className="min-w-0 flex-1 p-6 md:p-12">
           {children}

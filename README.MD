@@ -8,6 +8,7 @@ Google sign-in gives each account a private workspace with multiple research pro
 - `backend/` contains the Python API, URL ingestion, embedding and answer generation, plus Supabase access.
 - Supabase PostgreSQL and pgvector store source chunks and chat history.
 - Project ownership is checked against the signed-in Supabase user for every source, chat, history, and export request.
+- The Analytics page tracks approximate active app time, active days, project activity, and explicit answer ratings. Reminder preferences are stored per project.
 - Cloudflare Workers AI creates 768-dimensional source embeddings. Chat generation uses the configured provider in root `.env`.
 - The Next.js server verifies the Supabase session and forwards its access token to the backend. The backend verifies it again and derives the owner ID from the verified token; it never trusts a browser-supplied owner ID.
 
@@ -50,5 +51,6 @@ Enable the PostgreSQL `vector` extension. `document_chunks` must have `url`, `ti
 1. `backend/database/chat_history.sql`
 2. `backend/database/user_isolation.sql`
 3. `backend/database/project_workspaces.sql`
+4. `backend/database/analytics.sql`
 
-The second migration adds nullable `user_id` ownership to source chunks and creates the owner-filtered vector search RPC. The third migration creates per-account projects, adds project ownership to chunks and history, and moves existing owned rows into each account's starter project. Existing ownerless chunks remain hidden.
+The second migration adds nullable `user_id` ownership to source chunks and creates the owner-filtered vector search RPC. The third migration creates per-account projects, adds project ownership to chunks and history, and moves existing owned rows into each account's starter project. The fourth migration creates private activity sessions, answer ratings, and project reminder settings. Existing ownerless chunks remain hidden.

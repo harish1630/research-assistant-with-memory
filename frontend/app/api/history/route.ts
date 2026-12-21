@@ -50,6 +50,13 @@ export async function GET(request: Request) {
       );
     }
 
+    const { data: ratings, error: ratingError } = await supabase
+      .from("answer_feedback")
+      .select("history_id, is_helpful")
+      .eq("user_id", authData.user.id)
+      .eq("project_id", project.id);
+    const feedbackByTurn = new Map((ratingError ? [] : ratings ?? []).map((rating) => [rating.history_id, rating.is_helpful]));
+
     return Response.json({
       history: data.map((turn) => ({
         id: turn.id,
@@ -57,6 +64,7 @@ export async function GET(request: Request) {
         answer: turn.answer,
         sources: turn.sources,
         createdAt: turn.created_at,
+        helpful: feedbackByTurn.has(turn.id) ? feedbackByTurn.get(turn.id) : null,
       })),
     });
   } catch (error) {

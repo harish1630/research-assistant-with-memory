@@ -3,6 +3,8 @@
 :root {
   --background: #fff9f2;
   --foreground: #24213c;
+  --font-geist-sans: Arial, Helvetica, sans-serif;
+  --font-geist-mono: "Cascadia Code", Consolas, monospace;
 }
 
 @theme inline {
