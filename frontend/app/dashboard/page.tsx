@@ -175,11 +175,13 @@ export default function Dashboard() {
           {[...currentHistory].reverse().map((turn) => (
             <article key={turn.id} className="space-y-4">
               <div className="ml-auto max-w-[85%] rounded-2xl bg-indigo-50 px-4 py-3">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">You</p>
                 <p className="whitespace-pre-wrap text-sm text-slate-800">
                   {turn.question}
                 </p>
               </div>
               <div className="max-w-[90%]">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-indigo-600">ANALYZER</p>
                 <p className="whitespace-pre-wrap text-sm leading-7 text-slate-700">
                   {turn.answer}
                 </p>

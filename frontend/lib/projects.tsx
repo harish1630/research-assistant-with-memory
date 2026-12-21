@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-export type Project = { id: string; name: string; createdAt: string };
+export type Project = { id: string; name: string; createdAt: string; systemMessage: string };
 
 type ProjectContextValue = {
   projects: Project[];
@@ -11,6 +11,7 @@ type ProjectContextValue = {
   error: string;
   selectProject: (projectId: string) => void;
   createProject: (name: string) => Promise<Project>;
+  updateSystemMessage: (projectId: string, systemMessage: string) => Promise<void>;
 };
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
@@ -81,8 +82,19 @@ export function ProjectWorkspaceProvider({ children }: { children: ReactNode }) 
     return project;
   };
 
+  const updateSystemMessage = async (projectId: string, systemMessage: string) => {
+    const response = await fetch("/api/projects", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId, systemMessage }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Could not save project instructions.");
+    setProjects((current) => current.map((project) => project.id === projectId ? data.project as Project : project));
+  };
+
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? null;
-  const value = { projects, activeProject, loading, error, selectProject, createProject };
+  const value = { projects, activeProject, loading, error, selectProject, createProject, updateSystemMessage };
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
 }
 

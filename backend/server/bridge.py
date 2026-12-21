@@ -91,6 +91,18 @@ def owned_project_id(user_id, candidate):
     return project_id if response.data else None
 
 
+def _get_project_system_message(user_id: str, project_id: str):
+    response = get_supabase_client().table("projects") \
+        .select("system_message") \
+        .eq("id", project_id) \
+        .eq("user_id", user_id) \
+        .limit(1) \
+        .execute()
+    if not response.data:
+        raise ValueError("Project was not found for this account.")
+    return (response.data[0].get("system_message") or "").strip()
+
+
 def _list_sources(user_id: str, project_id: str):
     chunks = get_all_chunks(user_id, project_id) or []
     grouped = {}
@@ -155,7 +167,7 @@ def _ingest_source(url: str, user_id: str, project_id: str):
     }
 
 
-def _ask_question(question: str, match_count: int, user_id: str, project_id: str, conversation_history=None):
+def _ask_question(question: str, match_count: int, user_id: str, project_id: str, conversation_history=None, system_message=None):
     query_embedding = generate_embedding(question)
     results = search_similar_chunks(query_embedding, user_id, project_id, match_count=match_count)
 
@@ -171,6 +183,7 @@ def _ask_question(question: str, match_count: int, user_id: str, project_id: str
         question,
         context,
         conversation_history=conversation_history,
+        system_message=system_message,
     )
 
     seen_urls = set()
@@ -195,7 +208,7 @@ def _ask_question(question: str, match_count: int, user_id: str, project_id: str
     }
 
 
-def _stream_question_events(question: str, match_count: int, user_id: str, project_id: str, conversation_history=None):
+def _stream_question_events(question: str, match_count: int, user_id: str, project_id: str, conversation_history=None, system_message=None):
     def emit(event):
         return json.dumps(event, ensure_ascii=False) + "\n"
 
@@ -234,6 +247,7 @@ def _stream_question_events(question: str, match_count: int, user_id: str, proje
             question,
             context,
             conversation_history=conversation_history,
+            system_message=system_message,
         ):
             answer_parts.append(text)
             yield emit({"type": "delta", "text": text})
@@ -382,10 +396,14 @@ async def chat_endpoint(request):
         {"question": turn["question"], "answer": turn["answer"]}
         for turn in reversed(recent[:6])
     ]
+    try:
+        system_message = await run_in_threadpool(_get_project_system_message, user_id, project_id)
+    except Exception as exc:
+        return JSONResponse({"error": f"Could not load project instructions: {exc}"}, status_code=500)
 
     if body.get("stream") is True:
         return StreamingResponse(
-            _stream_question_events(question, match_count, user_id, project_id, conversation_history),
+            _stream_question_events(question, match_count, user_id, project_id, conversation_history, system_message),
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -398,6 +416,7 @@ async def chat_endpoint(request):
             user_id,
             project_id,
             conversation_history,
+            system_message,
         )
         return JSONResponse(payload)
     except Exception as exc:

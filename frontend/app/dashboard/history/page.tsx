@@ -99,7 +99,9 @@ export default function HistoryPage() {
               >
                 {new Date(turn.createdAt).toLocaleString()}
               </time>
-              <h2 className="mt-3 font-semibold">Q: {turn.question}</h2>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">You</p>
+              <h2 className="mt-1 font-semibold">{turn.question}</h2>
+              <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-indigo-600">ANALYZER</p>
               <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-700">
                 {turn.answer}
               </p>

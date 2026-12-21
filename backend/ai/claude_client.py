@@ -54,10 +54,23 @@ def _messages(question, context, conversation_history=None):
     return messages
 
 
-def _cloudflare_request(messages, stream=False):
+def _system_instructions(project_message=None):
+    custom = (project_message or "").strip()
+    if not custom:
+        return SYSTEM_PROMPT
+    return (
+        f"Project-specific instructions (follow when consistent with the required research rules):\n{custom}\n\n"
+        f"Required research rules:\n{SYSTEM_PROMPT}"
+    )
+
+
+def _cloudflare_request(messages, system_message=None, stream=False):
     if not CF_URL or not CF_API_TOKEN:
         raise RuntimeError("Cloudflare Workers AI credentials are missing.")
-    payload = {"messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages], "max_tokens": 1000}
+    payload = {
+        "messages": [{"role": "system", "content": _system_instructions(system_message)}, *messages],
+        "max_tokens": 1000,
+    }
     if stream:
         payload["stream"] = True
 
@@ -83,8 +96,8 @@ def _cloudflare_request(messages, stream=False):
     raise RuntimeError("Cloudflare Workers AI request failed after retries.")
 
 
-def _cloudflare_text(messages):
-    response = _cloudflare_request(messages)
+def _cloudflare_text(messages, system_message=None):
+    response = _cloudflare_request(messages, system_message=system_message)
     try:
         payload = response.json()
         result = payload.get("result", {})
@@ -96,8 +109,8 @@ def _cloudflare_text(messages):
         response.close()
 
 
-def _cloudflare_stream(messages):
-    response = _cloudflare_request(messages, stream=True)
+def _cloudflare_stream(messages, system_message=None):
+    response = _cloudflare_request(messages, system_message=system_message, stream=True)
     try:
         for line in response.iter_lines(decode_unicode=True):
             if not line:
@@ -117,11 +130,12 @@ def _cloudflare_stream(messages):
         response.close()
 
 
-def generate_answer(question, context, conversation_history=None):
+def generate_answer(question, context, conversation_history=None, system_message=None):
     messages = _messages(question, context, conversation_history)
+    system = _system_instructions(system_message)
     if AI_PROVIDER == "cloudflare":
         try:
-            return _cloudflare_text(messages)
+            return _cloudflare_text(messages, system_message=system_message)
         except Exception as cloudflare_error:
             if client is None:
                 raise RuntimeError(f"Cloudflare Workers AI failed: {cloudflare_error}") from cloudflare_error
@@ -129,7 +143,7 @@ def generate_answer(question, context, conversation_history=None):
             try:
                 response = client.messages.create(
                     model=MODEL,
-                    system=SYSTEM_PROMPT,
+                    system=system,
                     messages=messages,
                     max_tokens=1000,
                     max_retries=MAX_RETRIES,
@@ -144,7 +158,7 @@ def generate_answer(question, context, conversation_history=None):
         try:
             response = client.messages.create(
                 model=MODEL,
-                system=SYSTEM_PROMPT,
+                system=system,
                 messages=messages,
                 max_tokens=1000,
                 max_retries=MAX_RETRIES,
@@ -152,27 +166,28 @@ def generate_answer(question, context, conversation_history=None):
             return "\n".join(block.text for block in response.content if block.type == "text")
         except Exception as anthropic_error:
             try:
-                return _cloudflare_text(messages)
+                return _cloudflare_text(messages, system_message=system_message)
             except Exception as cloudflare_error:
                 raise RuntimeError(
                     f"Anthropic and Cloudflare failed. Anthropic: {anthropic_error}. "
                     f"Cloudflare: {cloudflare_error}"
                 ) from cloudflare_error
-    return _cloudflare_text(messages)
+    return _cloudflare_text(messages, system_message=system_message)
 
 
-def stream_answer(question, context, conversation_history=None):
+def stream_answer(question, context, conversation_history=None, system_message=None):
     messages = _messages(question, context, conversation_history)
+    system = _system_instructions(system_message)
     if AI_PROVIDER == "cloudflare":
         try:
-            yield from _cloudflare_stream(messages)
+            yield from _cloudflare_stream(messages, system_message=system_message)
             return
         except Exception as cloudflare_error:
             if client is None:
                 raise RuntimeError(f"Cloudflare Workers AI failed: {cloudflare_error}") from cloudflare_error
             # Do not mix providers after Cloudflare has emitted partial text.
             try:
-                yield from _anthropic_stream(messages)
+                yield from _anthropic_stream(messages, system_message=system_message)
                 return
             except Exception as anthropic_error:
                 raise RuntimeError(
@@ -181,20 +196,20 @@ def stream_answer(question, context, conversation_history=None):
                 ) from anthropic_error
     if client is not None:
         try:
-            yield from _anthropic_stream(messages)
+            yield from _anthropic_stream(messages, system_message=system_message)
             return
         except Exception:
-            yield from _cloudflare_stream(messages)
+            yield from _cloudflare_stream(messages, system_message=system_message)
             return
-    yield from _cloudflare_stream(messages)
+    yield from _cloudflare_stream(messages, system_message=system_message)
 
 
-def _anthropic_stream(messages):
+def _anthropic_stream(messages, system_message=None):
     if client is None:
         raise ValueError("ANTHROPIC_API_KEY is missing in the backend environment.")
     with client.messages.stream(
         model=MODEL,
-        system=SYSTEM_PROMPT,
+        system=_system_instructions(system_message),
         messages=messages,
         max_tokens=1000,
         max_retries=MAX_RETRIES,
