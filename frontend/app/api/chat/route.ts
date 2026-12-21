@@ -26,13 +26,23 @@ export async function POST(request: Request) {
       return Response.json({ error: "Invalid request body." }, { status: 400 });
     }
 
-    const requestBody = body as { question?: unknown; match_count?: unknown };
+    const requestBody = body as { question?: unknown; project_id?: unknown; match_count?: unknown };
     if (typeof requestBody.question !== "string" || !requestBody.question.trim()) {
       return Response.json(
         { error: "Please enter a question." },
         { status: 400 }
       );
     }
+    if (typeof requestBody.project_id !== "string") {
+      return Response.json({ error: "Select a project first." }, { status: 400 });
+    }
+    const { data: project } = await auth.supabase
+      .from("projects")
+      .select("id")
+      .eq("id", requestBody.project_id)
+      .eq("user_id", auth.user.id)
+      .maybeSingle();
+    if (!project) return Response.json({ error: "That project is unavailable." }, { status: 404 });
 
     const upstream = await proxyToBackend("/chat", {
       method: "POST",
@@ -105,6 +115,7 @@ export async function POST(request: Request) {
             .from("chat_history")
             .insert({
               user_id: auth.user.id,
+              project_id: project.id,
               question: event.question,
               answer: event.answer,
               sources: event.sources,

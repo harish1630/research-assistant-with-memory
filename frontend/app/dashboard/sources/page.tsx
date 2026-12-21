@@ -1,19 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchSources, ingestSource, type SourceItem } from "@/lib/api";
+import { useProjectWorkspace } from "@/lib/projects";
 
 export default function SourcesPage() {
+  const { activeProject } = useProjectWorkspace();
+  const activeProjectIdRef = useRef<string | null>(null);
   const [url, setUrl] = useState("");
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const loadSources = async () => {
+  useEffect(() => {
+    activeProjectIdRef.current = activeProject?.id ?? null;
+  }, [activeProject?.id]);
+
+  const loadSources = async (projectId: string) => {
     try {
-      const result = await fetchSources();
+      const result = await fetchSources(projectId);
+      if (activeProjectIdRef.current !== projectId) return;
       setSources((current) => {
         const refreshedUrls = new Set(result.sources.map((source) => source.url));
         const recentlyAdded = current.filter((source) => !refreshedUrls.has(source.url));
@@ -27,15 +36,18 @@ export default function SourcesPage() {
   };
 
   useEffect(() => {
+    if (!activeProject?.id) return;
     let active = true;
-    fetchSources()
+    fetchSources(activeProject.id)
       .then((result) => {
         if (active) {
+          setLoadedProjectId(activeProject.id);
           setSources(result.sources);
         }
       })
       .catch((err: unknown) => {
         if (active) {
+          setLoadedProjectId(activeProject.id);
           setError(err instanceof Error ? err.message : "Failed to load sources.");
         }
       })
@@ -48,15 +60,20 @@ export default function SourcesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeProject?.id]);
+
+  const currentSources = loadedProjectId === activeProject?.id ? sources : [];
+  const isLoading = loading || Boolean(activeProject && loadedProjectId !== activeProject.id);
 
   const handleAddSource = async () => {
     setSaving(true);
     setError("");
     setMessage("");
     try {
-      const result = await ingestSource(url.trim());
+      if (!activeProject?.id) throw new Error("Select a project before adding a source.");
+      const result = await ingestSource(url.trim(), activeProject.id);
       if (result.duplicate && result.data) {
+        if (activeProjectIdRef.current !== activeProject.id) return;
         const existing: SourceItem = {
           url: result.data.url,
           title: result.data.title || result.data.url,
@@ -72,7 +89,7 @@ export default function SourcesPage() {
             `${existing.chunk_count === 1 ? "chunk" : "chunks"} stored.`
         );
         setUrl("");
-        await loadSources();
+        await loadSources(activeProject.id);
         return;
       }
       if (!result.ok) {
@@ -82,6 +99,7 @@ export default function SourcesPage() {
       if (!added || typeof added.chunks_stored !== "number") {
         throw new Error("The backend did not confirm how many chunks were stored.");
       }
+      if (activeProjectIdRef.current !== activeProject.id) return;
       const source: SourceItem = {
         url: added.url,
         title: added.title || added.url,
@@ -97,7 +115,7 @@ export default function SourcesPage() {
           `${added.chunks_stored === 1 ? "chunk" : "chunks"} stored and ready for questions.`
       );
       setUrl("");
-      await loadSources();
+      await loadSources(activeProject.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Source ingestion failed.");
     } finally {
@@ -108,8 +126,8 @@ export default function SourcesPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <header>
-        <p className="text-sm text-slate-500">Workspace / Sources</p>
-        <h1 className="mt-2 text-3xl font-bold">My Research Sources</h1>
+        <p className="text-sm text-slate-500">Workspace / {activeProject?.name ?? "Project"} / Sources</p>
+        <h1 className="mt-2 text-3xl font-bold">{activeProject?.name ?? "Project"} sources</h1>
         <p className="mt-2 text-slate-500">
           Manage the websites your assistant uses to answer questions.
         </p>
@@ -141,7 +159,7 @@ export default function SourcesPage() {
             className="flex-1 rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-indigo-500"
           />
           <button
-            disabled={!url.trim() || saving}
+            disabled={!url.trim() || saving || !activeProject}
             onClick={handleAddSource}
             className="rounded-xl bg-indigo-600 px-6 py-3 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
           >
@@ -152,13 +170,13 @@ export default function SourcesPage() {
 
       <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-7">
         <h2 className="text-xl font-semibold">Saved Sources</h2>
-        {loading ? (
+        {isLoading ? (
           <p className="mt-4 text-sm text-slate-500">Loading sources...</p>
-        ) : sources.length === 0 ? (
+        ) : currentSources.length === 0 ? (
           <p className="mt-4 text-sm text-slate-500">No sources added yet.</p>
         ) : (
           <div className="mt-5 space-y-4">
-            {sources.map((source) => (
+            {currentSources.map((source) => (
               <article key={source.url} className="rounded-xl border border-slate-200 p-4">
                 <h3 className="font-semibold">{source.title}</h3>
                 <a

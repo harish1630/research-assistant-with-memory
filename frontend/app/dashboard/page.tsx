@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   askQuestion,
@@ -8,37 +8,59 @@ import {
   fetchSources,
   type ChatTurn,
 } from "@/lib/api";
+import { useProjectWorkspace } from "@/lib/projects";
 
 export default function Dashboard() {
+  const { activeProject, loading: projectsLoading, error: projectError } = useProjectWorkspace();
+  const activeProjectIdRef = useRef<string | null>(null);
   const [question, setQuestion] = useState("");
   const [historyCount, setHistoryCount] = useState(0);
   const [sourceCount, setSourceCount] = useState(0);
   const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [partialAnswer, setPartialAnswer] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    void Promise.all([fetchSources(), fetchHistory()])
+    activeProjectIdRef.current = activeProject?.id ?? null;
+  }, [activeProject?.id]);
+
+  useEffect(() => {
+    if (!activeProject?.id) return;
+    let active = true;
+    void Promise.all([fetchSources(activeProject.id), fetchHistory(activeProject.id)])
       .then(([sourceData, historyData]) => {
+        if (!active) return;
+        setLoadedProjectId(activeProject.id);
         setSourceCount(sourceData.sources.length);
         setHistoryCount(historyData.history.length);
         setHistory(historyData.history);
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Failed to load workspace.");
+        if (active) setError(err instanceof Error ? err.message : "Failed to load workspace.");
       });
-  }, []);
+    return () => { active = false; };
+  }, [activeProject?.id]);
+
+  const currentHistory = loadedProjectId === activeProject?.id ? history : [];
+  const currentSourceCount = loadedProjectId === activeProject?.id ? sourceCount : 0;
+  const currentHistoryCount = loadedProjectId === activeProject?.id ? historyCount : 0;
 
   const handleAskQuestion = async () => {
+    const projectId = activeProject?.id;
+    if (!projectId) return;
     setLoading(true);
     setPartialAnswer("");
     setError("");
 
     try {
-      const turn = await askQuestion(question.trim(), 5, (text) => {
-        setPartialAnswer((previous) => previous + text);
+      const turn = await askQuestion(question.trim(), projectId, 5, (text) => {
+        if (activeProjectIdRef.current === projectId) {
+          setPartialAnswer((previous) => previous + text);
+        }
       });
+      if (activeProjectIdRef.current !== projectId) return;
       setHistory((previous) => [turn, ...previous]);
       setHistoryCount((count) => count + 1);
       setQuestion("");
@@ -53,28 +75,28 @@ export default function Dashboard() {
   return (
     <div className="mx-auto max-w-5xl">
       <header>
-        <p className="text-sm text-slate-500">Workspace / Overview</p>
-        <h1 className="mt-2 text-3xl font-bold">Research Workspace</h1>
+        <p className="text-sm text-slate-500">Workspace / {activeProject?.name ?? "Project"}</p>
+        <h1 className="mt-2 text-3xl font-bold">{activeProject?.name ?? "Research project"}</h1>
         <p className="mt-2 text-slate-500">
           Your research and conversations, saved in one place.
         </p>
       </header>
 
-      {error && (
+      {(error || projectError) && (
         <div role="alert" className="mt-6 rounded-xl bg-red-50 p-4 text-sm text-red-700">
-          {error}
+          {error || projectError}
         </div>
       )}
 
       <div className="mt-10 grid gap-5 md:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-6">
           <p className="text-sm font-medium text-slate-500">Knowledge Sources</p>
-          <p className="mt-3 text-3xl font-bold">{sourceCount}</p>
+          <p className="mt-3 text-3xl font-bold">{projectsLoading || (activeProject && loadedProjectId !== activeProject.id) ? "…" : currentSourceCount}</p>
           <p className="mt-2 text-sm text-slate-400">Saved research sources.</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-6">
           <p className="text-sm font-medium text-slate-500">Research Questions</p>
-          <p className="mt-3 text-3xl font-bold">{historyCount}</p>
+          <p className="mt-3 text-3xl font-bold">{projectsLoading || (activeProject && loadedProjectId !== activeProject.id) ? "…" : currentHistoryCount}</p>
           <p className="mt-2 text-sm text-slate-400">Saved conversations.</p>
         </div>
       </div>
@@ -99,12 +121,12 @@ export default function Dashboard() {
           aria-live="polite"
           className="max-h-[55vh] min-h-56 space-y-6 overflow-y-auto p-6"
         >
-          {history.length === 0 && !loading && (
+          {currentHistory.length === 0 && !loading && loadedProjectId === activeProject?.id && (
             <p className="py-12 text-center text-sm text-slate-500">
               Ask your first question to start a saved research chat.
             </p>
           )}
-          {[...history].reverse().map((turn) => (
+          {[...currentHistory].reverse().map((turn) => (
             <article key={turn.id} className="space-y-4">
               <div className="ml-auto max-w-[85%] rounded-2xl bg-indigo-50 px-4 py-3">
                 <p className="whitespace-pre-wrap text-sm text-slate-800">
@@ -163,12 +185,12 @@ export default function Dashboard() {
               onChange={(event) => setQuestion(event.target.value)}
               placeholder="Message your research assistant..."
               rows={2}
-              disabled={loading}
+              disabled={loading || projectsLoading || !activeProject}
               className="min-h-12 flex-1 resize-y border-0 bg-transparent p-2 text-sm outline-none disabled:opacity-60"
             />
             <button
               type="submit"
-              disabled={!question.trim() || loading}
+              disabled={!question.trim() || loading || projectsLoading || !activeProject}
               className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {loading ? "Thinking..." : "Send"}

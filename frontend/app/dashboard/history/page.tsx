@@ -2,25 +2,42 @@
 
 import { useEffect, useState } from "react";
 import { downloadSessionPdf, fetchHistory, type ChatTurn } from "@/lib/api";
+import { useProjectWorkspace } from "@/lib/projects";
 
 export default function HistoryPage() {
+  const { activeProject } = useProjectWorkspace();
   const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    void fetchHistory()
-      .then((result) => setHistory(result.history))
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Failed to load chat history.");
+    if (!activeProject?.id) return;
+    let active = true;
+    void fetchHistory(activeProject.id)
+      .then((result) => {
+        if (!active) return;
+        setLoadedProjectId(activeProject.id);
+        setHistory(result.history);
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((err: unknown) => {
+        if (active) {
+          setLoadedProjectId(activeProject.id);
+          setError(err instanceof Error ? err.message : "Failed to load chat history.");
+        }
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [activeProject?.id]);
+
+  const currentHistory = loadedProjectId === activeProject?.id ? history : [];
+  const isLoading = loading || Boolean(activeProject && loadedProjectId !== activeProject.id);
 
   const handleExportPdf = async () => {
     setError("");
     try {
-      await downloadSessionPdf();
+      if (!activeProject?.id) throw new Error("Select a project before exporting.");
+      await downloadSessionPdf(activeProject.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "PDF export failed.");
     }
@@ -30,13 +47,13 @@ export default function HistoryPage() {
     <div className="mx-auto max-w-5xl">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm text-slate-500">Workspace / Research History</p>
-          <h1 className="mt-2 text-3xl font-bold">Research History</h1>
+          <p className="text-sm text-slate-500">Workspace / {activeProject?.name ?? "Project"} / Research History</p>
+          <h1 className="mt-2 text-3xl font-bold">{activeProject?.name ?? "Project"} history</h1>
           <p className="mt-2 text-slate-500">
             Your previous questions, answers, and cited sources.
           </p>
         </div>
-        {history.length > 0 && (
+        {currentHistory.length > 0 && (
           <button
             onClick={handleExportPdf}
             className="rounded-xl border border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
@@ -52,9 +69,9 @@ export default function HistoryPage() {
         </div>
       )}
 
-      {loading ? (
+      {isLoading ? (
         <p className="mt-8 text-sm text-slate-500">Loading chat history...</p>
-      ) : history.length === 0 ? (
+      ) : currentHistory.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-7">
           <p className="text-slate-600">No saved questions yet.</p>
           <a href="/dashboard" className="mt-3 inline-block text-sm font-medium text-indigo-600">
@@ -63,7 +80,7 @@ export default function HistoryPage() {
         </div>
       ) : (
         <div className="mt-8 space-y-5">
-          {history.map((turn) => (
+          {currentHistory.map((turn) => (
             <article key={turn.id} className="rounded-2xl border border-slate-200 bg-white p-7">
               <time
                 dateTime={turn.createdAt}

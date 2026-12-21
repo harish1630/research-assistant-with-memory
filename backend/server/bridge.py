@@ -2,6 +2,7 @@ from pathlib import Path
 import json
 import os
 import sys
+import uuid
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 BACKEND_DIR = ROOT_DIR / "backend"
@@ -76,8 +77,22 @@ async def authenticated_user_id(request):
         return None
 
 
-def _list_sources(user_id: str):
-    chunks = get_all_chunks(user_id) or []
+def owned_project_id(user_id, candidate):
+    try:
+        project_id = str(uuid.UUID(str(candidate)))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    response = get_supabase_client().table("projects") \
+        .select("id") \
+        .eq("id", project_id) \
+        .eq("user_id", user_id) \
+        .limit(1) \
+        .execute()
+    return project_id if response.data else None
+
+
+def _list_sources(user_id: str, project_id: str):
+    chunks = get_all_chunks(user_id, project_id) or []
     grouped = {}
 
     for chunk in chunks:
@@ -105,9 +120,9 @@ def _list_sources(user_id: str):
     }
 
 
-def _ingest_source(url: str, user_id: str):
-    if url_exists(url, user_id):
-        existing_chunks = get_source_chunks(url, user_id)
+def _ingest_source(url: str, user_id: str, project_id: str):
+    if url_exists(url, user_id, project_id):
+        existing_chunks = get_source_chunks(url, user_id, project_id)
         first = existing_chunks[0] if existing_chunks else {}
         return {
             "duplicate": True,
@@ -129,6 +144,7 @@ def _ingest_source(url: str, user_id: str):
             content=chunk,
             embedding=vector,
             user_id=user_id,
+            project_id=project_id,
         )
 
     return {
@@ -139,9 +155,9 @@ def _ingest_source(url: str, user_id: str):
     }
 
 
-def _ask_question(question: str, match_count: int, user_id: str, conversation_history=None):
+def _ask_question(question: str, match_count: int, user_id: str, project_id: str, conversation_history=None):
     query_embedding = generate_embedding(question)
-    results = search_similar_chunks(query_embedding, user_id, match_count=match_count)
+    results = search_similar_chunks(query_embedding, user_id, project_id, match_count=match_count)
 
     if not results:
         return {
@@ -179,13 +195,13 @@ def _ask_question(question: str, match_count: int, user_id: str, conversation_hi
     }
 
 
-def _stream_question_events(question: str, match_count: int, user_id: str, conversation_history=None):
+def _stream_question_events(question: str, match_count: int, user_id: str, project_id: str, conversation_history=None):
     def emit(event):
         return json.dumps(event, ensure_ascii=False) + "\n"
 
     try:
         query_embedding = generate_embedding(question)
-        results = search_similar_chunks(query_embedding, user_id, match_count=match_count)
+        results = search_similar_chunks(query_embedding, user_id, project_id, match_count=match_count)
 
         if not results:
             payload = {
@@ -248,8 +264,13 @@ async def sources_endpoint(request):
         return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
     if request.method == "GET":
+        project_id = await run_in_threadpool(
+            owned_project_id, user_id, request.query_params.get("project_id")
+        )
+        if not project_id:
+            return JSONResponse({"error": "Select a project you own."}, status_code=404)
         try:
-            payload = await run_in_threadpool(_list_sources, user_id)
+            payload = await run_in_threadpool(_list_sources, user_id, project_id)
             return JSONResponse(payload)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
@@ -259,6 +280,11 @@ async def sources_endpoint(request):
     except Exception:
         return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
 
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid request body."}, status_code=400)
+    project_id = await run_in_threadpool(owned_project_id, user_id, body.get("project_id"))
+    if not project_id:
+        return JSONResponse({"error": "Select a project you own."}, status_code=404)
     url = (body.get("url") or "").strip()
     if not url or not (url.startswith("http://") or url.startswith("https://")):
         return JSONResponse(
@@ -267,7 +293,7 @@ async def sources_endpoint(request):
         )
 
     try:
-        result = await run_in_threadpool(_ingest_source, url, user_id)
+        result = await run_in_threadpool(_ingest_source, url, user_id, project_id)
     except Exception as exc:
         return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
 
@@ -297,11 +323,16 @@ async def automation_ingest_endpoint(request):
         return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
 
     url = (body.get("url") or "").strip() if isinstance(body, dict) else ""
+    project_id = await run_in_threadpool(
+        owned_project_id, user_id, body.get("project_id") if isinstance(body, dict) else None
+    )
+    if not project_id:
+        return JSONResponse({"error": "Select a project you own."}, status_code=404)
     if not url or not (url.startswith("http://") or url.startswith("https://")):
         return JSONResponse({"error": "Please provide a valid http:// or https:// URL."}, status_code=400)
 
     try:
-        result = await run_in_threadpool(_ingest_source, url, user_id)
+        result = await run_in_threadpool(_ingest_source, url, user_id, project_id)
     except Exception as exc:
         return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
 
@@ -325,6 +356,10 @@ async def chat_endpoint(request):
     if not isinstance(body, dict):
         return JSONResponse({"error": "Invalid request body."}, status_code=400)
 
+    project_id = await run_in_threadpool(owned_project_id, user_id, body.get("project_id"))
+    if not project_id:
+        return JSONResponse({"error": "Select a project you own."}, status_code=404)
+
     raw_question = body.get("question")
     if not isinstance(raw_question, str):
         return JSONResponse({"error": "Please enter a question."}, status_code=400)
@@ -340,7 +375,7 @@ async def chat_endpoint(request):
         match_count = 5
 
     try:
-        recent = await run_in_threadpool(get_chat_history, user_id)
+        recent = await run_in_threadpool(get_chat_history, user_id, project_id)
     except Exception as exc:
         return JSONResponse({"error": f"Could not load your private chat memory: {exc}"}, status_code=500)
     conversation_history = [
@@ -350,7 +385,7 @@ async def chat_endpoint(request):
 
     if body.get("stream") is True:
         return StreamingResponse(
-            _stream_question_events(question, match_count, user_id, conversation_history),
+            _stream_question_events(question, match_count, user_id, project_id, conversation_history),
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -361,6 +396,7 @@ async def chat_endpoint(request):
             question,
             match_count,
             user_id,
+            project_id,
             conversation_history,
         )
         return JSONResponse(payload)
@@ -377,7 +413,17 @@ async def export_pdf_endpoint(request):
         return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
     try:
-        stored_history = await run_in_threadpool(get_chat_history, user_id)
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+    project_id = await run_in_threadpool(
+        owned_project_id, user_id, body.get("project_id") if isinstance(body, dict) else None
+    )
+    if not project_id:
+        return JSONResponse({"error": "Select a project you own."}, status_code=404)
+
+    try:
+        stored_history = await run_in_threadpool(get_chat_history, user_id, project_id)
     except Exception as exc:
         return JSONResponse({"error": f"Could not load your private chat history: {exc}"}, status_code=500)
 

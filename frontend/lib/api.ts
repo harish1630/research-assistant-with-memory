@@ -73,15 +73,15 @@ export async function checkHealth(): Promise<HealthResponse> {
   return data;
 }
 
-export async function fetchSources(): Promise<SourcesResponse> {
-  const res = await fetch("/api/sources", { cache: "no-store" });
+export async function fetchSources(projectId: string): Promise<SourcesResponse> {
+  const res = await fetch(`/api/sources?project_id=${encodeURIComponent(projectId)}`, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, "Failed to load sources."));
   }
   return (await res.json()) as SourcesResponse;
 }
 
-export async function ingestSource(url: string): Promise<{
+export async function ingestSource(url: string, projectId: string): Promise<{
   ok: boolean;
   duplicate?: boolean;
   data?: IngestResponse;
@@ -90,7 +90,7 @@ export async function ingestSource(url: string): Promise<{
   const res = await fetch("/api/sources", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({ url, project_id: projectId }),
   });
 
   if (res.status === 409) {
@@ -128,6 +128,7 @@ export async function ingestSource(url: string): Promise<{
 
 export async function askQuestion(
   question: string,
+  projectId: string,
   matchCount = 5,
   onDelta?: (text: string) => void
 ): Promise<ChatTurn> {
@@ -139,7 +140,7 @@ export async function askQuestion(
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, match_count: matchCount, stream: true }),
+        body: JSON.stringify({ question, project_id: projectId, match_count: matchCount, stream: true }),
       });
 
       if (!res.ok) {
@@ -208,17 +209,19 @@ export async function askQuestion(
   throw lastError ?? new Error("Question processing failed.");
 }
 
-export async function fetchHistory(): Promise<ChatHistoryResponse> {
-  const res = await fetch("/api/history", { cache: "no-store" });
+export async function fetchHistory(projectId: string): Promise<ChatHistoryResponse> {
+  const res = await fetch(`/api/history?project_id=${encodeURIComponent(projectId)}`, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, "Failed to load chat history."));
   }
   return (await res.json()) as ChatHistoryResponse;
 }
 
-export async function downloadSessionPdf(): Promise<void> {
+export async function downloadSessionPdf(projectId: string): Promise<void> {
   const res = await fetch("/api/export/pdf", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: projectId }),
   });
 
   if (!res.ok) {

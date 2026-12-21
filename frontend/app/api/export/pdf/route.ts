@@ -1,7 +1,7 @@
 import { proxyToBackend } from "@/lib/backend-process";
 import { getVerifiedSession } from "@/lib/supabase/server";
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const auth = await getVerifiedSession();
     if (!auth) {
@@ -11,8 +11,27 @@ export async function POST() {
       );
     }
 
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+    }
+    const projectId = body && typeof body === "object" && "project_id" in body && typeof body.project_id === "string"
+      ? body.project_id
+      : "";
+    if (!projectId) return Response.json({ error: "Select a project first." }, { status: 400 });
+    const { data: project } = await auth.supabase
+      .from("projects")
+      .select("id")
+      .eq("id", projectId)
+      .eq("user_id", auth.user.id)
+      .maybeSingle();
+    if (!project) return Response.json({ error: "That project is unavailable." }, { status: 404 });
+
     const upstream = await proxyToBackend("/export/pdf", {
       method: "POST",
+      body: JSON.stringify({ project_id: project.id }),
       headers: { Authorization: `Bearer ${auth.accessToken}` },
     });
 

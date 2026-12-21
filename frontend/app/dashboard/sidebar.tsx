@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { useProjectWorkspace } from "@/lib/projects";
 
 const navigation = [
+  { href: "/dashboard/projects", label: "Projects", icon: "▣" },
   { href: "/dashboard", label: "Overview", icon: "◈" },
   { href: "/dashboard/sources", label: "My Sources", icon: "▤" },
   { href: "/dashboard/history", label: "Research History", icon: "◷" },
@@ -16,8 +18,10 @@ type Account = { name: string; email: string };
 export default function DashboardSidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const { projects, activeProject, loading: projectsLoading, error: projectsError, selectProject } = useProjectWorkspace();
   const [account, setAccount] = useState<Account>({ name: "Your profile", email: "" });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountError, setAccountError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -39,6 +43,25 @@ export default function DashboardSidebar() {
     await createClient().auth.signOut();
     router.push("/");
     router.refresh();
+  };
+
+  const handleAddAccount = async () => {
+    setAccountError("");
+    const supabase = createClient();
+    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+    if (signOutError) {
+      setAccountError(signOutError.message);
+      return;
+    }
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    if (error) setAccountError(error.message);
   };
 
   const initials = account.name
@@ -71,6 +94,22 @@ export default function DashboardSidebar() {
         })}
       </nav>
 
+      <div className="mt-7 border-t border-slate-200 pt-5">
+        <label htmlFor="active-project" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">Current project</label>
+        <select
+          id="active-project"
+          aria-label="Current project"
+          value={activeProject?.id ?? ""}
+          onChange={(event) => selectProject(event.target.value)}
+          disabled={projectsLoading || projects.length === 0}
+          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm text-slate-700 disabled:opacity-60"
+        >
+          {projects.length === 0 && <option value="">{projectsLoading ? "Loading projects…" : "No projects"}</option>}
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+        {projectsError && <p role="alert" className="mt-2 text-xs text-red-600">{projectsError}</p>}
+      </div>
+
       <div className="relative mt-auto border-t border-slate-200 pt-4">
         {menuOpen && (
           <section
@@ -88,25 +127,23 @@ export default function DashboardSidebar() {
               <span className="text-sm text-white/50" aria-hidden="true">›</span>
             </div>
             <div className="my-2 border-t border-white/15" />
-            <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10" onClick={() => setMenuOpen(false)}>
-              <span aria-hidden="true">✧</span><span>Try Plus free</span>
+            <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10" onClick={handleAddAccount}>
+              <span aria-hidden="true">＋</span><span>Add another account</span>
             </button>
-            <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10" onClick={() => setMenuOpen(false)}>
-              <span aria-hidden="true">◷</span><span>Personalization</span>
-            </button>
-            <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10" onClick={() => setMenuOpen(false)}>
+            <Link href="/dashboard/profile" onClick={() => setMenuOpen(false)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10">
               <span aria-hidden="true">◎</span><span>Profile</span>
-            </button>
-            <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10" onClick={() => setMenuOpen(false)}>
+            </Link>
+            <Link href="/dashboard/settings" onClick={() => setMenuOpen(false)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10">
               <span aria-hidden="true">⚙</span><span>Settings</span>
-            </button>
+            </Link>
             <div className="my-2 border-t border-white/15" />
-            <button type="button" onClick={() => setMenuOpen(false)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10">
+            <Link href="/dashboard/help" onClick={() => setMenuOpen(false)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10">
               <span aria-hidden="true">◉</span><span>Help</span><span className="ml-auto text-white/50">›</span>
-            </button>
+            </Link>
             <button type="button" onClick={handleLogout} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-white/10">
               <span aria-hidden="true">↪</span><span>Log out</span>
             </button>
+            {accountError && <p role="alert" className="px-2 pt-2 text-xs text-red-300">{accountError}</p>}
           </section>
         )}
 

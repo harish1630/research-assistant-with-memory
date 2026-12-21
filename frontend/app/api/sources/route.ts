@@ -1,7 +1,7 @@
 import { proxyToBackend } from "@/lib/backend-process";
 import { getVerifiedSession } from "@/lib/supabase/server";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const auth = await getVerifiedSession();
     if (!auth) {
@@ -11,7 +11,9 @@ export async function GET() {
       );
     }
 
-    const upstream = await proxyToBackend("/sources", {
+    const projectId = new URL(request.url).searchParams.get("project_id");
+    if (!projectId) return Response.json({ error: "Select a project first." }, { status: 400 });
+    const upstream = await proxyToBackend(`/sources?project_id=${encodeURIComponent(projectId)}`, {
       method: "GET",
       headers: { Authorization: `Bearer ${auth.accessToken}` },
     });

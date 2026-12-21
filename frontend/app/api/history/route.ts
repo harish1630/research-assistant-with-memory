@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const supabase = await createClient();
     const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -8,9 +8,21 @@ export async function GET() {
       return Response.json({ error: "Please sign in to view chat history." }, { status: 401 });
     }
 
+    const projectId = new URL(request.url).searchParams.get("project_id");
+    if (!projectId) return Response.json({ error: "Select a project first." }, { status: 400 });
+    const { data: project } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("id", projectId)
+      .eq("user_id", authData.user.id)
+      .maybeSingle();
+    if (!project) return Response.json({ error: "That project is unavailable." }, { status: 404 });
+
     const { data, error } = await supabase
       .from("chat_history")
       .select("id, question, answer, sources, created_at")
+      .eq("project_id", project.id)
+      .eq("user_id", authData.user.id)
       .order("created_at", { ascending: false });
 
     if (error) {

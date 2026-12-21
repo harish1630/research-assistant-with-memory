@@ -1,0 +1,79 @@
+import { getVerifiedSession } from "@/lib/supabase/server";
+
+function profileFor(user: NonNullable<Awaited<ReturnType<typeof getVerifiedSession>>>["user"]) {
+  const metadata = user.user_metadata ?? {};
+  const fallbackName = user.email?.split("@")[0] ?? "Researcher";
+  const name = typeof metadata.profile_name === "string"
+    ? metadata.profile_name
+    : typeof metadata.full_name === "string"
+      ? metadata.full_name
+      : typeof metadata.name === "string"
+        ? metadata.name
+        : fallbackName;
+  const username = typeof metadata.username === "string"
+    ? metadata.username
+    : (user.email?.split("@")[0] ?? "researcher").toLowerCase().replace(/[^a-z0-9_]/g, "");
+
+  return {
+    name,
+    username,
+    isPublic: metadata.profile_public === true,
+    email: user.email ?? "",
+  };
+}
+
+export async function GET() {
+  const auth = await getVerifiedSession();
+  if (!auth) return Response.json({ error: "Sign in to view your profile." }, { status: 401 });
+  return Response.json({ profile: profileFor(auth.user) });
+}
+
+export async function PATCH(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin || origin !== new URL(request.url).origin) {
+    return Response.json({ error: "Cross-origin profile updates are not allowed." }, { status: 403 });
+  }
+
+  const auth = await getVerifiedSession();
+  if (!auth) return Response.json({ error: "Sign in to update your profile." }, { status: 401 });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  if (!body || typeof body !== "object") {
+    return Response.json({ error: "Profile details are required." }, { status: 400 });
+  }
+
+  const values = body as Record<string, unknown>;
+  const name = typeof values.name === "string" ? values.name.trim() : "";
+  const username = typeof values.username === "string" ? values.username.trim().toLowerCase() : "";
+  const isPublic = values.isPublic;
+
+  if (name.length < 1 || name.length > 80) {
+    return Response.json({ error: "Name must be between 1 and 80 characters." }, { status: 400 });
+  }
+  if (!/^[a-z0-9_]{3,30}$/.test(username)) {
+    return Response.json({ error: "Username must be 3–30 characters using letters, numbers, or underscores." }, { status: 400 });
+  }
+  if (typeof isPublic !== "boolean") {
+    return Response.json({ error: "Profile visibility must be true or false." }, { status: 400 });
+  }
+
+  const { data, error } = await auth.supabase.auth.updateUser({
+    data: {
+      ...auth.user.user_metadata,
+      profile_name: name,
+      username,
+      profile_public: isPublic,
+    },
+  });
+  if (error || !data.user) {
+    return Response.json({ error: error?.message ?? "Profile update failed." }, { status: 400 });
+  }
+
+  return Response.json({ profile: profileFor(data.user) });
+}
