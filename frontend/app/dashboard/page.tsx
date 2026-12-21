@@ -11,6 +11,12 @@ import {
 } from "@/lib/api";
 import { useProjectWorkspace } from "@/lib/projects";
 
+const quickActions = [
+  { label: "Summarize this project", icon: "✦", prompt: "Summarize the main findings across my saved sources. Cite the sources for each finding." },
+  { label: "Find key themes", icon: "⌘", prompt: "Identify the most important themes across my saved sources and explain how they relate. Cite supporting sources." },
+  { label: "Spot evidence gaps", icon: "◌", prompt: "Based on my saved sources, identify important unanswered questions or gaps in the evidence. Cite the sources you used." },
+];
+
 export default function Dashboard() {
   const { activeProject, loading: projectsLoading, error: projectError } = useProjectWorkspace();
   const activeProjectIdRef = useRef<string | null>(null);
@@ -48,15 +54,16 @@ export default function Dashboard() {
   const currentSourceCount = loadedProjectId === activeProject?.id ? sourceCount : 0;
   const currentHistoryCount = loadedProjectId === activeProject?.id ? historyCount : 0;
 
-  const handleAskQuestion = async () => {
+  const handleAskQuestion = async (overrideQuestion?: string) => {
     const projectId = activeProject?.id;
-    if (!projectId) return;
+    const submittedQuestion = overrideQuestion ?? question.trim();
+    if (!projectId || !submittedQuestion) return;
     setLoading(true);
     setPartialAnswer("");
     setError("");
 
     try {
-      const turn = await askQuestion(question.trim(), projectId, 5, (text) => {
+      const turn = await askQuestion(submittedQuestion, projectId, 5, (text) => {
         if (activeProjectIdRef.current === projectId) {
           setPartialAnswer((previous) => previous + text);
         }
@@ -112,6 +119,33 @@ export default function Dashboard() {
           <p className="mt-2 text-sm text-slate-400">Saved conversations.</p>
         </div>
       </div>
+
+      <section className="ai-actions-panel mt-8 rounded-2xl border border-slate-200 bg-white p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">AI triggers</p>
+            <h2 className="mt-2 text-xl font-semibold">Start with a research action</h2>
+            <p className="mt-1 text-sm text-slate-500">Each action searches this project’s saved sources and streams a cited answer.</p>
+          </div>
+          {currentSourceCount === 0 && <Link href="/dashboard/sources" className="text-sm font-medium text-indigo-600 hover:text-indigo-700">Add a source first</Link>}
+        </div>
+        <div className="mt-5 grid gap-3 md:grid-cols-3">
+          {quickActions.map((action, index) => (
+            <button
+              key={action.label}
+              type="button"
+              disabled={!currentSourceCount || loading || projectsLoading}
+              onClick={() => void handleAskQuestion(action.prompt)}
+              className="ai-trigger group flex min-h-24 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ animationDelay: `${index * 80}ms` }}
+            >
+              <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-lg text-indigo-600 transition group-hover:rotate-6">{action.icon}</span>
+              <span className="text-sm font-semibold">{action.label}<small className="mt-1 block font-normal text-slate-500">Ask AI with your sources</small></span>
+              <span aria-hidden="true" className="ml-auto text-slate-400 transition group-hover:translate-x-1">→</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
       <section className="mt-8 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-5">
