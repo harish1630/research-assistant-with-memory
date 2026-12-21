@@ -216,13 +216,9 @@ export async function fetchHistory(): Promise<ChatHistoryResponse> {
   return (await res.json()) as ChatHistoryResponse;
 }
 
-export async function downloadSessionPdf(
-  turns: Array<{ question: string; answer: string }>
-): Promise<void> {
+export async function downloadSessionPdf(): Promise<void> {
   const res = await fetch("/api/export/pdf", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ qa_history: turns }),
   });
 
   if (!res.ok) {

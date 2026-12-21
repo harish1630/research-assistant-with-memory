@@ -6,22 +6,24 @@ from database.supabase_client import get_supabase_client
 supabase = get_supabase_client()
 
 
-def url_exists(url):
+def url_exists(url, user_id):
     response = supabase.table("document_chunks") \
         .select("id") \
         .eq("url", url) \
+        .eq("user_id", user_id) \
         .limit(1) \
         .execute()
 
     return len(response.data) > 0
 
 
-def store_chunk(url, title, content, embedding):
+def store_chunk(url, title, content, embedding, user_id):
     data = {
         "url": url,
         "title": title,
         "content": content,
-        "embedding_cloudflare": embedding
+        "embedding_cloudflare": embedding,
+        "user_id": user_id,
     }
 
     for attempt in range(3):
@@ -53,6 +55,7 @@ def store_chunk(url, title, content, embedding):
                     .select("id") \
                     .eq("url", url) \
                     .eq("content", content) \
+                    .eq("user_id", user_id) \
                     .limit(1) \
                     .execute()
                 if existing.data:
@@ -67,13 +70,14 @@ def store_chunk(url, title, content, embedding):
             time.sleep(0.5 * (2 ** attempt))
 
 
-def get_all_chunks():
+def get_all_chunks(user_id):
     chunks = []
     start = 0
     page_size = 1000
     while True:
         response = supabase.table("document_chunks") \
             .select("id, url, title, content") \
+            .eq("user_id", user_id) \
             .range(start, start + page_size - 1) \
             .execute()
         chunks.extend(response.data or [])
@@ -82,7 +86,7 @@ def get_all_chunks():
         start += page_size
 
 
-def get_source_chunks(url):
+def get_source_chunks(url, user_id):
     chunks = []
     start = 0
     page_size = 1000
@@ -90,6 +94,7 @@ def get_source_chunks(url):
         response = supabase.table("document_chunks") \
             .select("id, url, title, content") \
             .eq("url", url) \
+            .eq("user_id", user_id) \
             .range(start, start + page_size - 1) \
             .execute()
         chunks.extend(response.data or [])
@@ -98,13 +103,31 @@ def get_source_chunks(url):
         start += page_size
 
 
-def search_similar_chunks(query_embedding, match_count=5):
+def search_similar_chunks(query_embedding, user_id, match_count=5):
     response = supabase.rpc(
-        "match_document_chunks_cloudflare",
+        "match_document_chunks_for_user",
         {
             "query_embedding": query_embedding,
-            "match_count": match_count
+            "match_count": match_count,
+            "owner_id": user_id,
         }
     ).execute()
 
     return response.data
+
+
+def get_chat_history(user_id):
+    turns = []
+    start = 0
+    page_size = 1000
+    while True:
+        response = supabase.table("chat_history") \
+            .select("question, answer, created_at") \
+            .eq("user_id", user_id) \
+            .order("created_at", desc=True) \
+            .range(start, start + page_size - 1) \
+            .execute()
+        turns.extend(response.data or [])
+        if len(response.data or []) < page_size:
+            return turns
+        start += page_size

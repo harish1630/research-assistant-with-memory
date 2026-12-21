@@ -1,22 +1,20 @@
 import { proxyToBackend } from "@/lib/backend-process";
-import { createClient } from "@/lib/supabase/server";
-
-async function isAuthenticated(): Promise<boolean> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  return !error && Boolean(data.user);
-}
+import { getVerifiedSession } from "@/lib/supabase/server";
 
 export async function GET() {
   try {
-    if (!(await isAuthenticated())) {
+    const auth = await getVerifiedSession();
+    if (!auth) {
       return Response.json(
         { error: "Please sign in to view research sources." },
         { status: 401 }
       );
     }
 
-    const upstream = await proxyToBackend("/sources", { method: "GET" });
+    const upstream = await proxyToBackend("/sources", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
+    });
     const data = await upstream.json();
     return Response.json(data, { status: upstream.status });
   } catch (error) {
@@ -28,7 +26,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    if (!(await isAuthenticated())) {
+    const auth = await getVerifiedSession();
+    if (!auth) {
       return Response.json(
         { error: "Please sign in to add research sources." },
         { status: 401 }
@@ -36,26 +35,12 @@ export async function POST(request: Request) {
     }
 
     const body = await request.text();
-    // Local development uses the Cloudflare-backed Python bridge directly.
-    // Ignore a production n8n/Make webhook here to avoid its external AI stack.
-    const makeWebhookUrl =
-      process.env.NODE_ENV === "development"
-        ? undefined
-        : process.env.MAKE_INGEST_WEBHOOK_URL;
-    const upstream = makeWebhookUrl
-      ? await fetch(makeWebhookUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(process.env.MAKE_WEBHOOK_API_KEY
-              ? { "x-make-apikey": process.env.MAKE_WEBHOOK_API_KEY }
-              : {}),
-          },
-          body,
-          cache: "no-store",
-          signal: AbortSignal.timeout(600_000),
-        })
-      : await proxyToBackend("/sources", { method: "POST", body });
+    const upstream = await proxyToBackend("/sources", {
+      method: "POST",
+      body,
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
+      signal: request.signal,
+    });
     const data = await upstream.json();
     return Response.json(data, { status: upstream.status });
   } catch (error) {

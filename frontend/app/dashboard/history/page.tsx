@@ -20,7 +20,7 @@ export default function HistoryPage() {
   const handleExportPdf = async () => {
     setError("");
     try {
-      await downloadSessionPdf(history);
+      await downloadSessionPdf();
     } catch (err) {
       setError(err instanceof Error ? err.message : "PDF export failed.");
     }

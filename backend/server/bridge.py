@@ -1,7 +1,6 @@
 from pathlib import Path
 import json
 import os
-import hmac
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -45,6 +44,7 @@ from ai.context_builder import build_context
 from ai.embeddings import generate_embedding
 from database.storage import (
     get_all_chunks,
+    get_chat_history,
     get_source_chunks,
     search_similar_chunks,
     store_chunk,
@@ -55,16 +55,29 @@ from ingestion.chunker import chunk_text
 from ingestion.scraper import scrape_url
 from reports.pdf_export import generate_pdf
 
-MAKE_INGEST_TOKEN = os.getenv("MAKE_INGEST_TOKEN", "")
-
-
 def _health_check():
     client = get_supabase_client()
     return {"status": "ok", "supabase": client is not None}
 
 
-def _list_sources():
-    chunks = get_all_chunks() or []
+async def authenticated_user_id(request):
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    try:
+        result = await run_in_threadpool(
+            get_supabase_client().auth.get_user,
+            token.strip(),
+        )
+        user = getattr(result, "user", None)
+        return str(user.id) if user else None
+    except Exception:
+        return None
+
+
+def _list_sources(user_id: str):
+    chunks = get_all_chunks(user_id) or []
     grouped = {}
 
     for chunk in chunks:
@@ -92,9 +105,9 @@ def _list_sources():
     }
 
 
-def _ingest_source(url: str):
-    if url_exists(url):
-        existing_chunks = get_source_chunks(url)
+def _ingest_source(url: str, user_id: str):
+    if url_exists(url, user_id):
+        existing_chunks = get_source_chunks(url, user_id)
         first = existing_chunks[0] if existing_chunks else {}
         return {
             "duplicate": True,
@@ -115,6 +128,7 @@ def _ingest_source(url: str):
             title=scraped["title"],
             content=chunk,
             embedding=vector,
+            user_id=user_id,
         )
 
     return {
@@ -125,9 +139,9 @@ def _ingest_source(url: str):
     }
 
 
-def _ask_question(question: str, match_count: int, conversation_history=None):
+def _ask_question(question: str, match_count: int, user_id: str, conversation_history=None):
     query_embedding = generate_embedding(question)
-    results = search_similar_chunks(query_embedding, match_count=match_count)
+    results = search_similar_chunks(query_embedding, user_id, match_count=match_count)
 
     if not results:
         return {
@@ -165,13 +179,13 @@ def _ask_question(question: str, match_count: int, conversation_history=None):
     }
 
 
-def _stream_question_events(question: str, match_count: int, conversation_history=None):
+def _stream_question_events(question: str, match_count: int, user_id: str, conversation_history=None):
     def emit(event):
         return json.dumps(event, ensure_ascii=False) + "\n"
 
     try:
         query_embedding = generate_embedding(question)
-        results = search_similar_chunks(query_embedding, match_count=match_count)
+        results = search_similar_chunks(query_embedding, user_id, match_count=match_count)
 
         if not results:
             payload = {
@@ -229,9 +243,13 @@ async def health(request):
 
 
 async def sources_endpoint(request):
+    user_id = await authenticated_user_id(request)
+    if not user_id:
+        return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
+
     if request.method == "GET":
         try:
-            payload = await run_in_threadpool(_list_sources)
+            payload = await run_in_threadpool(_list_sources, user_id)
             return JSONResponse(payload)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
@@ -249,7 +267,7 @@ async def sources_endpoint(request):
         )
 
     try:
-        result = await run_in_threadpool(_ingest_source, url)
+        result = await run_in_threadpool(_ingest_source, url, user_id)
     except Exception as exc:
         return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
 
@@ -269,10 +287,9 @@ async def sources_endpoint(request):
 
 
 async def automation_ingest_endpoint(request):
-    expected = MAKE_INGEST_TOKEN
-    provided = request.headers.get("Authorization", "")
-    if not expected or not hmac.compare_digest(provided, f"Bearer {expected}"):
-        return JSONResponse({"error": "Unauthorized automation request."}, status_code=401)
+    user_id = await authenticated_user_id(request)
+    if not user_id:
+        return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
     try:
         body = await request.json()
@@ -284,7 +301,7 @@ async def automation_ingest_endpoint(request):
         return JSONResponse({"error": "Please provide a valid http:// or https:// URL."}, status_code=400)
 
     try:
-        result = await run_in_threadpool(_ingest_source, url)
+        result = await run_in_threadpool(_ingest_source, url, user_id)
     except Exception as exc:
         return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
 
@@ -296,6 +313,10 @@ async def automation_ingest_endpoint(request):
 
 
 async def chat_endpoint(request):
+    user_id = await authenticated_user_id(request)
+    if not user_id:
+        return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
+
     try:
         body = await request.json()
     except Exception:
@@ -318,35 +339,18 @@ async def chat_endpoint(request):
     except (TypeError, ValueError):
         match_count = 5
 
-    raw_history = body.get("conversation_history", [])
-    if not isinstance(raw_history, list):
-        return JSONResponse(
-            {"error": "Conversation history must be a list."},
-            status_code=400,
-        )
-
-    conversation_history = []
-    for turn in raw_history[-6:]:
-        if not isinstance(turn, dict):
-            continue
-        previous_question = turn.get("question")
-        previous_answer = turn.get("answer")
-        if (
-            isinstance(previous_question, str)
-            and previous_question.strip()
-            and isinstance(previous_answer, str)
-            and previous_answer.strip()
-        ):
-            conversation_history.append(
-                {
-                    "question": previous_question[:2000],
-                    "answer": previous_answer[:4000],
-                }
-            )
+    try:
+        recent = await run_in_threadpool(get_chat_history, user_id)
+    except Exception as exc:
+        return JSONResponse({"error": f"Could not load your private chat memory: {exc}"}, status_code=500)
+    conversation_history = [
+        {"question": turn["question"], "answer": turn["answer"]}
+        for turn in reversed(recent[:6])
+    ]
 
     if body.get("stream") is True:
         return StreamingResponse(
-            _stream_question_events(question, match_count, conversation_history),
+            _stream_question_events(question, match_count, user_id, conversation_history),
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -356,6 +360,7 @@ async def chat_endpoint(request):
             _ask_question,
             question,
             match_count,
+            user_id,
             conversation_history,
         )
         return JSONResponse(payload)
@@ -367,13 +372,16 @@ async def chat_endpoint(request):
 
 
 async def export_pdf_endpoint(request):
-    try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+    user_id = await authenticated_user_id(request)
+    if not user_id:
+        return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
-    qa_history = body.get("qa_history")
-    if not isinstance(qa_history, list) or len(qa_history) == 0:
+    try:
+        stored_history = await run_in_threadpool(get_chat_history, user_id)
+    except Exception as exc:
+        return JSONResponse({"error": f"Could not load your private chat history: {exc}"}, status_code=500)
+
+    if not stored_history:
         return JSONResponse(
             {"error": "At least one Q&A pair is required to export a PDF."},
             status_code=400,
@@ -384,7 +392,7 @@ async def export_pdf_endpoint(request):
             "question": str(item.get("question", "")),
             "answer": str(item.get("answer", "")),
         }
-        for item in qa_history
+        for item in reversed(stored_history)
         if isinstance(item, dict) and item.get("question") and item.get("answer")
     ]
 

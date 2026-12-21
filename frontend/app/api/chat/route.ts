@@ -1,35 +1,14 @@
 import { proxyToBackend } from "@/lib/backend-process";
-import { createClient } from "@/lib/supabase/server";
+import { getVerifiedSession } from "@/lib/supabase/server";
 
 function isMissingChatHistoryTable(code?: string): boolean {
   return ["42P01", "PGRST205"].includes(code ?? "");
 }
 
-function chatHistorySetupResponse() {
-  return Response.json(
-    {
-      error:
-        "Chat history is not set up yet. Run backend/database/chat_history.sql in your Supabase SQL Editor, then try again.",
-    },
-    { status: 500 }
-  );
-}
-
-function chatHistoryPermissionResponse() {
-  return Response.json(
-    {
-      error:
-        "Permission denied for public.chat_history. Run backend/database/chat_history.sql (or grant SELECT, INSERT to authenticated) in your Supabase SQL Editor.",
-    },
-    { status: 500 }
-  );
-}
-
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: authData, error: authError } = await supabase.auth.getUser();
-    if (authError || !authData.user) {
+    const auth = await getVerifiedSession();
+    if (!auth) {
       return Response.json(
         { error: "Please sign in to ask a question." },
         { status: 401 }
@@ -55,32 +34,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: recentTurns, error: historyError } = await supabase
-      .from("chat_history")
-      .select("question, answer")
-      .order("created_at", { ascending: false })
-      .limit(6);
-
-    if (historyError) {
-      if (isMissingChatHistoryTable(historyError.code)) {
-        return chatHistorySetupResponse();
-      }
-      if (historyError.code === "42501") {
-        return chatHistoryPermissionResponse();
-      }
-      return Response.json(
-        { error: historyError.message || "Failed to load chat history." },
-        { status: 500 }
-      );
-    }
-
     const upstream = await proxyToBackend("/chat", {
       method: "POST",
       body: JSON.stringify({
         ...requestBody,
         stream: true,
-        conversation_history: (recentTurns ?? []).reverse(),
       }),
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
       signal: request.signal,
     });
     if (!upstream.ok) {
@@ -141,10 +101,10 @@ export async function POST(request: Request) {
             return false;
           }
 
-          const { data: savedTurn, error: saveError } = await supabase
+          const { data: savedTurn, error: saveError } = await auth.supabase
             .from("chat_history")
             .insert({
-              user_id: authData.user.id,
+              user_id: auth.user.id,
               question: event.question,
               answer: event.answer,
               sources: event.sources,

@@ -26,3 +26,18 @@ export async function createClient() {
     }
   );
 }
+
+export async function getVerifiedSession() {
+  const supabase = await createClient();
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError || !authData.user) return null;
+
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !sessionData.session?.access_token) return null;
+
+  return {
+    supabase,
+    user: authData.user,
+    accessToken: sessionData.session.access_token,
+  };
+}

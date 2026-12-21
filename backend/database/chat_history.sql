@@ -12,6 +12,20 @@ create index if not exists chat_history_user_created_at_idx
 
 alter table public.chat_history enable row level security;
 
+do $$
+declare
+  existing_policy record;
+begin
+  for existing_policy in
+    select policyname from pg_policies
+    where schemaname = 'public' and tablename = 'chat_history'
+  loop
+    execute format('drop policy %I on public.chat_history', existing_policy.policyname);
+  end loop;
+end;
+$$;
+
+revoke all on public.chat_history from public, anon, authenticated;
 grant usage on schema public to authenticated, service_role;
 grant select, insert on public.chat_history to authenticated;
 grant select, insert, delete on public.chat_history to service_role;

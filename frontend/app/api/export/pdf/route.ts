@@ -1,21 +1,19 @@
 import { proxyToBackend } from "@/lib/backend-process";
-import { createClient } from "@/lib/supabase/server";
+import { getVerifiedSession } from "@/lib/supabase/server";
 
-export async function POST(request: Request) {
+export async function POST() {
   try {
-    const supabase = await createClient();
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
+    const auth = await getVerifiedSession();
+    if (!auth) {
       return Response.json(
         { error: "Please sign in to export research history." },
         { status: 401 }
       );
     }
 
-    const body = await request.text();
     const upstream = await proxyToBackend("/export/pdf", {
       method: "POST",
-      body,
+      headers: { Authorization: `Bearer ${auth.accessToken}` },
     });
 
     if (!upstream.ok) {
