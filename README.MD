@@ -143,6 +143,18 @@ Trigger automated ingestion into any owned project using `POST /automation/inges
 > - **n8n Cloud** cannot reach `127.0.0.1:8000` — expose the backend over HTTPS in production.
 > - [`Research Assistant - URL Ingestion.json`](Research%20Assistant%20-%20URL%20Ingestion.json) is kept only as a legacy workflow export.
 
+## Deploy the Backend to Render
+
+The repository includes [`render.yaml`](render.yaml) for the Starlette API service.
+
+1. Push this repository to GitHub, GitLab, or Bitbucket.
+2. In Render, choose **New → Blueprint**, connect the repository, and deploy the Blueprint. Render will ask for `SUPABASE_URL`, `SUPABASE_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`.
+3. Use your Supabase project URL and its service-role/secret key for the backend values. Keep the key in Render's environment settings; do not put it in the repository.
+4. After deployment, check `https://YOUR_BACKEND_HOST/health`. A healthy response is `{"status":"ok","supabase":true}`.
+5. Set `BACKEND_API_URL=https://YOUR_BACKEND_HOST` in the frontend hosting service's environment settings, then redeploy the frontend. The frontend's Next.js API routes proxy requests to this backend.
+
+The backend's health check is configured as `/health`. The API binds to Render's `$PORT` on `0.0.0.0`.
+
 ---
 
 ## Folder Structure
