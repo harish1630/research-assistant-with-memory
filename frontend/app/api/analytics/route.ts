@@ -1,4 +1,5 @@
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody } from "@/lib/request-security";
 
 function projectIdFrom(request: Request) {
   return new URL(request.url).searchParams.get("project_id") ?? "";
@@ -86,9 +87,8 @@ export async function PATCH(request: Request) {
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Please sign in to change analytics settings." }, { status: 401 });
 
-  let body: unknown;
-  try { body = await request.json(); }
-  catch { return Response.json({ error: "Request body must be valid JSON." }, { status: 400 }); }
+  const body = await readJsonBody(request, 8 * 1024);
+  if (body === null) return Response.json({ error: "Request must be valid JSON under 8 KB." }, { status: 400 });
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return Response.json({ error: "Invalid analytics settings." }, { status: 400 });
   }

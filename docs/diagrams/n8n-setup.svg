@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" width="100%" role="img" aria-label="n8n Automated URL Ingestion Workflow">
+  <defs>
+    <marker id="n8n-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb923c"/>
+    </marker>
+    <marker id="n8n-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="300" rx="16" fill="#0b1120" stroke="#1e293b" stroke-width="2"/>
+
+  <text x="32" y="38" fill="#f8fafc" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">n8n Visual Ingestion Workflow</text>
+  <text x="32" y="59" fill="#94a3b8" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">Authenticated HTTPS ingestion into a user-owned ANALYZER project via POST /automation/ingest</text>
+
+  <!-- Node 1: Trigger -->
+  <rect x="32" y="96" width="175" height="96" rx="12" fill="#231612" stroke="#fb923c" stroke-width="1.8"/>
+  <text x="119" y="128" text-anchor="middle" fill="#fdba74" font-family="system-ui, sans-serif" font-size="11" font-weight="700">STEP 1 · n8n</text>
+  <text x="119" y="150" text-anchor="middle" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Trigger Node</text>
+  <text x="119" y="172" text-anchor="middle" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">Manual / Schedule / RSS</text>
+
+  <!-- Node 2: HTTP Request -->
+  <rect x="255" y="96" width="225" height="96" rx="12" fill="#231612" stroke="#fb923c" stroke-width="1.8"/>
+  <text x="367" y="128" text-anchor="middle" fill="#fdba74" font-family="system-ui, sans-serif" font-size="11" font-weight="700">STEP 2 · n8n</text>
+  <text x="367" y="150" text-anchor="middle" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="15" font-weight="700">HTTP Request Node</text>
+  <text x="367" y="172" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="11">POST /automation/ingest</text>
+
+  <!-- Node 3: Bridge Auth -->
+  <rect x="528" y="96" width="195" height="96" rx="12" fill="#1a162b" stroke="#a78bfa" stroke-width="1.8"/>
+  <text x="625" y="128" text-anchor="middle" fill="#c4b5fd" font-family="system-ui, sans-serif" font-size="11" font-weight="700">STEP 3 · BRIDGE</text>
+  <text x="625" y="150" text-anchor="middle" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Verify Ownership</text>
+  <text x="625" y="172" text-anchor="middle" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">JWT + project_id check</text>
+
+  <!-- Node 4: Scrape + Embed -->
+  <rect x="771" y="96" width="175" height="96" rx="12" fill="#231b10" stroke="#fbbf24" stroke-width="1.8"/>
+  <text x="858" y="128" text-anchor="middle" fill="#fcd34d" font-family="system-ui, sans-serif" font-size="11" font-weight="700">STEP 4 · PIPELINE</text>
+  <text x="858" y="150" text-anchor="middle" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="15" font-weight="700">Ingest &amp; Embed</text>
+  <text x="858" y="172" text-anchor="middle" fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="12">Scrape · Chunk · 768-d</text>
+
+  <!-- Node 5: Supabase -->
+  <rect x="976" y="96" width="114" height="96" rx="12" fill="#0d231f" stroke="#10b981" stroke-width="1.8"/>
+  <text x="1033" y="128" text-anchor="middle" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11" font-weight="700">STEP 5</text>
+  <text x="1033" y="150" text-anchor="middle" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="14" font-weight="700">Supabase</text>
+  <text x="1033" y="172" text-anchor="middle" fill="#6ee7b7" font-family="system-ui, sans-serif" font-size="11">pgvector</text>
+
+  <!-- Connectors -->
+  <line x1="207" y1="144" x2="249" y2="144" stroke="#fb923c" stroke-width="2" marker-end="url(#n8n-arrow)"/>
+  <line x1="480" y1="144" x2="522" y2="144" stroke="#fb923c" stroke-width="2" marker-end="url(#n8n-arrow)"/>
+  <line x1="723" y1="144" x2="765" y2="144" stroke="#fb923c" stroke-width="2" marker-end="url(#n8n-arrow)"/>
+  <line x1="946" y1="144" x2="970" y2="144" stroke="#34d399" stroke-width="2" marker-end="url(#n8n-green)"/>
+
+  <!-- Footer payload bar -->
+  <rect x="32" y="218" width="1058" height="58" rx="10" fill="#111827" stroke="#334155" stroke-width="1"/>
+  <text x="52" y="242" fill="#fbbf24" font-family="ui-monospace, monospace" font-size="12" font-weight="700">Headers:</text>
+  <text x="122" y="242" fill="#e2e8f0" font-family="ui-monospace, monospace" font-size="12">Authorization: Bearer &lt;USER_SUPABASE_ACCESS_TOKEN&gt;   |   Content-Type: application/json</text>
+  <text x="52" y="263" fill="#34d399" font-family="ui-monospace, monospace" font-size="12" font-weight="700">Body:</text>
+  <text x="122" y="263" fill="#cbd5e1" font-family="ui-monospace, monospace" font-size="12">{"project_id": "&lt;OWNED_PROJECT_UUID&gt;", "url": "https://example.com/article"}   →   201 OK | 409 Duplicate | 422 Empty</text>
+</svg>

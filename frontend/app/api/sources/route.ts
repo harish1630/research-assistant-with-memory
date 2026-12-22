@@ -1,5 +1,6 @@
 import { proxyToBackend } from "@/lib/backend-process";
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody, sameOriginRequest } from "@/lib/request-security";
 
 export async function GET(request: Request) {
   try {
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    if (!sameOriginRequest(request)) return Response.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
     const auth = await getVerifiedSession();
     if (!auth) {
       return Response.json(
@@ -36,10 +38,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.text();
+    const body = await readJsonBody(request, 8 * 1024);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return Response.json({ error: "Request must be valid JSON under 8 KB." }, { status: 400 });
+    }
+    const values = body as Record<string, unknown>;
+    if (typeof values.url !== "string" || values.url.length > 2048 || typeof values.project_id !== "string") {
+      return Response.json({ error: "Provide a valid URL and project." }, { status: 400 });
+    }
     const upstream = await proxyToBackend("/sources", {
       method: "POST",
-      body,
+      body: JSON.stringify(values),
       headers: { Authorization: `Bearer ${auth.accessToken}` },
       signal: request.signal,
     });

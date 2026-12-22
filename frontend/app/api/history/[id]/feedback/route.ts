@@ -1,4 +1,5 @@
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody } from "@/lib/request-security";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const origin = request.headers.get("origin");
@@ -9,9 +10,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Please sign in to rate this answer." }, { status: 401 });
 
-  let body: unknown;
-  try { body = await request.json(); }
-  catch { return Response.json({ error: "Invalid feedback request." }, { status: 400 }); }
+  const body = await readJsonBody(request, 2 * 1024);
+  if (body === null) return Response.json({ error: "Feedback request must be valid JSON under 2 KB." }, { status: 400 });
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return Response.json({ error: "Invalid feedback request." }, { status: 400 });
   }

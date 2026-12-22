@@ -1,4 +1,5 @@
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody } from "@/lib/request-security";
 
 type PublicProfile = { username: string; display_name: string; is_public: boolean } | null;
 
@@ -44,12 +45,8 @@ export async function PATCH(request: Request) {
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Sign in to update your profile." }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
-  }
+  const body = await readJsonBody(request, 8 * 1024);
+  if (body === null) return Response.json({ error: "Request must be valid JSON under 8 KB." }, { status: 400 });
 
   if (!body || typeof body !== "object") {
     return Response.json({ error: "Profile details are required." }, { status: 400 });

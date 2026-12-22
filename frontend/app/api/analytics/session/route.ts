@@ -1,14 +1,11 @@
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody, sameOriginRequest } from "@/lib/request-security";
 
 type SessionBody = { project_id?: unknown; session_id?: unknown };
 
 async function parseBody(request: Request): Promise<SessionBody | null> {
-  try {
-    const value: unknown = await request.json();
-    return value && typeof value === "object" && !Array.isArray(value) ? value as SessionBody : null;
-  } catch {
-    return null;
-  }
+  const value = await readJsonBody(request, 2 * 1024);
+  return value && typeof value === "object" && !Array.isArray(value) ? value as SessionBody : null;
 }
 
 async function verifyProject(auth: NonNullable<Awaited<ReturnType<typeof getVerifiedSession>>>, projectId: unknown) {
@@ -23,6 +20,7 @@ async function verifyProject(auth: NonNullable<Awaited<ReturnType<typeof getVeri
 }
 
 export async function POST(request: Request) {
+  if (!sameOriginRequest(request)) return Response.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Sign in required." }, { status: 401 });
   const body = await parseBody(request);
@@ -40,6 +38,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  if (!sameOriginRequest(request)) return Response.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Sign in required." }, { status: 401 });
   const body = await parseBody(request);
@@ -71,6 +70,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  if (!sameOriginRequest(request)) return Response.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Sign in required." }, { status: 401 });
   const body = await parseBody(request);

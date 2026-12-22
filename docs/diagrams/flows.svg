@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" width="100%" role="img" aria-label="ANALYZER Ingestion and Grounded Chat Flows">
+  <defs>
+    <marker id="flow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="flow-mint" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1120" height="430" rx="16" fill="#0b1120" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="32" y="38" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700">End-to-End Request Flows</text>
+  <text x="32" y="59" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="13">How URLs become searchable project vectors and how questions produce streamed, cited answers</text>
+
+  <!-- LEFT PANEL: INGESTION -->
+  <rect x="28" y="80" width="518" height="324" rx="14" fill="#111827" stroke="#b45309" stroke-width="1.6"/>
+  <text x="48" y="108" fill="#fbbf24" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700">1. SOURCE INGESTION FLOW</text>
+  <text x="48" y="125" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="12">Public URL to project-isolated 768-d vectors</text>
+
+  <!-- Left steps -->
+  <rect x="48" y="142" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="64" y="164" fill="#fbbf24" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">1</text>
+  <text x="84" y="164" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Browser submits URL to</text>
+  <text x="234" y="164" fill="#93c5fd" font-family="monospace" font-size="12">POST /api/sources</text>
+
+  <line x1="287" y1="178" x2="287" y2="192" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#flow-gold)"/>
+
+  <rect x="48" y="194" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="64" y="216" fill="#fbbf24" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">2</text>
+  <text x="84" y="216" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Next.js verifies user session &amp; forwards Bearer token to Bridge</text>
+
+  <line x1="287" y1="230" x2="287" y2="244" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#flow-gold)"/>
+
+  <rect x="48" y="246" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="64" y="268" fill="#fbbf24" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">3</text>
+  <text x="84" y="268" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Bridge validates URL, extracts text &amp; chunks (500 chars / 100 overlap)</text>
+
+  <line x1="287" y1="282" x2="287" y2="296" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#flow-gold)"/>
+
+  <rect x="48" y="298" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="64" y="320" fill="#fbbf24" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">4</text>
+  <text x="84" y="320" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Cloudflare</text>
+  <text x="150" y="320" fill="#fcd34d" font-family="monospace" font-size="11">@cf/baai/bge-base-en-v1.5</text>
+  <text x="336" y="320" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">creates 768-d vectors</text>
+
+  <line x1="287" y1="334" x2="287" y2="348" stroke="#fbbf24" stroke-width="1.6" marker-end="url(#flow-gold)"/>
+
+  <rect x="48" y="350" width="478" height="38" rx="8" fill="#0d231f" stroke="#10b981" stroke-width="1.3"/>
+  <text x="64" y="373" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">5</text>
+  <text x="84" y="373" fill="#ecfdf5" font-family="Arial, Helvetica, sans-serif" font-size="12">Saved in</text>
+  <text x="138" y="373" fill="#6ee7b7" font-family="monospace" font-size="12">document_chunks</text>
+  <text x="260" y="373" fill="#ecfdf5" font-family="Arial, Helvetica, sans-serif" font-size="12">scoped by</text>
+  <text x="322" y="373" fill="#6ee7b7" font-family="monospace" font-size="12">user_id + project_id</text>
+
+  <!-- RIGHT PANEL: Q&A -->
+  <rect x="574" y="80" width="518" height="324" rx="14" fill="#111827" stroke="#059669" stroke-width="1.6"/>
+  <text x="594" y="108" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700">2. GROUNDED Q&amp;A STREAM FLOW</text>
+  <text x="594" y="125" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="12">Project-filtered retrieval to streamed citation answer</text>
+
+  <!-- Right steps -->
+  <rect x="594" y="142" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="610" y="164" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">1</text>
+  <text x="630" y="164" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Browser sends question to</text>
+  <text x="794" y="164" fill="#93c5fd" font-family="monospace" font-size="12">POST /api/chat</text>
+
+  <line x1="833" y1="178" x2="833" y2="192" stroke="#34d399" stroke-width="1.6" marker-end="url(#flow-mint)"/>
+
+  <rect x="594" y="194" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="610" y="216" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">2</text>
+  <text x="630" y="216" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Bridge embeds question + loads recent project chat turns</text>
+
+  <line x1="833" y1="230" x2="833" y2="244" stroke="#34d399" stroke-width="1.6" marker-end="url(#flow-mint)"/>
+
+  <rect x="594" y="246" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="610" y="268" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">3</text>
+  <text x="630" y="268" fill="#6ee7b7" font-family="monospace" font-size="11">match_project_document_chunks()</text>
+  <text x="858" y="268" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">retrieves top-k chunks</text>
+
+  <line x1="833" y1="282" x2="833" y2="296" stroke="#34d399" stroke-width="1.6" marker-end="url(#flow-mint)"/>
+
+  <rect x="594" y="298" width="478" height="36" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="610" y="320" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">4</text>
+  <text x="630" y="320" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">Cloudflare Llama 3.3 70B streams</text>
+  <text x="838" y="320" fill="#fcd34d" font-family="monospace" font-size="12">[Source N]</text>
+  <text x="920" y="320" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="12">cited answer</text>
+
+  <line x1="833" y1="334" x2="833" y2="348" stroke="#34d399" stroke-width="1.6" marker-end="url(#flow-mint)"/>
+
+  <rect x="594" y="350" width="478" height="38" rx="8" fill="#0d231f" stroke="#10b981" stroke-width="1.3"/>
+  <text x="610" y="373" fill="#34d399" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">5</text>
+  <text x="630" y="373" fill="#ecfdf5" font-family="Arial, Helvetica, sans-serif" font-size="12">Next.js persists turn to</text>
+  <text x="780" y="373" fill="#6ee7b7" font-family="monospace" font-size="12">chat_history</text>
+  <text x="875" y="373" fill="#ecfdf5" font-family="Arial, Helvetica, sans-serif" font-size="12">(PDF export ready)</text>
+</svg>

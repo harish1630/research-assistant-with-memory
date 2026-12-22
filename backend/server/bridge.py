@@ -2,7 +2,10 @@ from pathlib import Path
 import json
 import os
 import sys
+import threading
+import time
 import uuid
+from collections import defaultdict, deque
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 BACKEND_DIR = ROOT_DIR / "backend"
@@ -10,6 +13,29 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 os.chdir(ROOT_DIR)
+
+_RATE_LIMITS = {"chat": (30, 60), "source_ingest": (20, 3600)}
+_RATE_EVENTS = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+
+
+def _rate_limit_response(user_id: str, category: str):
+    limit, window_seconds = _RATE_LIMITS[category]
+    now = time.monotonic()
+    key = (user_id, category)
+    with _RATE_LOCK:
+        events = _RATE_EVENTS[key]
+        while events and now - events[0] >= window_seconds:
+            events.popleft()
+        if len(events) >= limit:
+            retry_after = max(1, int(window_seconds - (now - events[0])))
+            return JSONResponse(
+                {"error": "Too many requests. Please wait before trying again."},
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
+        events.append(now)
+    return None
 
 
 def _configure_stdio_for_windowless():
@@ -75,6 +101,32 @@ async def authenticated_user_id(request):
         return str(user.id) if user else None
     except Exception:
         return None
+
+
+async def _read_json_body(request, max_bytes: int):
+    if not request.headers.get("content-type", "").lower().startswith("application/json"):
+        raise ValueError("Content-Type must be application/json.")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                raise ValueError("Request body is too large.")
+        except ValueError as exc:
+            if str(exc) == "Request body is too large.":
+                raise
+            raise ValueError("Invalid Content-Length header.") from exc
+
+    chunks = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > max_bytes:
+            raise ValueError("Request body is too large.")
+        chunks.append(chunk)
+    try:
+        return json.loads(b"".join(chunks))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid JSON body.") from exc
 
 
 def owned_project_id(user_id, candidate):
@@ -289,18 +341,23 @@ async def sources_endpoint(request):
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
 
+    limited = _rate_limit_response(user_id, "source_ingest")
+    if limited:
+        return limited
+
     try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        body = await _read_json_body(request, 8 * 1024)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
     if not isinstance(body, dict):
         return JSONResponse({"error": "Invalid request body."}, status_code=400)
     project_id = await run_in_threadpool(owned_project_id, user_id, body.get("project_id"))
     if not project_id:
         return JSONResponse({"error": "Select a project you own."}, status_code=404)
-    url = (body.get("url") or "").strip()
-    if not url or not (url.startswith("http://") or url.startswith("https://")):
+    raw_url = body.get("url")
+    url = raw_url.strip() if isinstance(raw_url, str) else ""
+    if not url or len(url) > 2048 or not (url.startswith("http://") or url.startswith("https://")):
         return JSONResponse(
             {"error": "Please provide a valid http:// or https:// URL."},
             status_code=400,
@@ -308,8 +365,10 @@ async def sources_endpoint(request):
 
     try:
         result = await run_in_threadpool(_ingest_source, url, user_id, project_id)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
     except Exception as exc:
-        return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
+        return JSONResponse({"error": "Source processing failed. Check the URL and try again."}, status_code=500)
 
     if result.get("duplicate"):
         return JSONResponse(
@@ -331,24 +390,31 @@ async def automation_ingest_endpoint(request):
     if not user_id:
         return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
-    try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+    limited = _rate_limit_response(user_id, "source_ingest")
+    if limited:
+        return limited
 
-    url = (body.get("url") or "").strip() if isinstance(body, dict) else ""
+    try:
+        body = await _read_json_body(request, 8 * 1024)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    raw_url = body.get("url") if isinstance(body, dict) else None
+    url = raw_url.strip() if isinstance(raw_url, str) else ""
     project_id = await run_in_threadpool(
         owned_project_id, user_id, body.get("project_id") if isinstance(body, dict) else None
     )
     if not project_id:
         return JSONResponse({"error": "Select a project you own."}, status_code=404)
-    if not url or not (url.startswith("http://") or url.startswith("https://")):
+    if not url or len(url) > 2048 or not (url.startswith("http://") or url.startswith("https://")):
         return JSONResponse({"error": "Please provide a valid http:// or https:// URL."}, status_code=400)
 
     try:
         result = await run_in_threadpool(_ingest_source, url, user_id, project_id)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
     except Exception as exc:
-        return JSONResponse({"error": f"Processing failed: {exc}"}, status_code=500)
+        return JSONResponse({"error": "Source processing failed. Check the URL and try again."}, status_code=500)
 
     if result.get("duplicate"):
         return JSONResponse({"error": "This URL has already been added!", **result}, status_code=409)
@@ -362,10 +428,14 @@ async def chat_endpoint(request):
     if not user_id:
         return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
+    limited = _rate_limit_response(user_id, "chat")
+    if limited:
+        return limited
+
     try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        body = await _read_json_body(request, 24 * 1024)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
     if not isinstance(body, dict):
         return JSONResponse({"error": "Invalid request body."}, status_code=400)
@@ -432,9 +502,9 @@ async def export_pdf_endpoint(request):
         return JSONResponse({"error": "A valid signed-in user is required."}, status_code=401)
 
     try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        body = await _read_json_body(request, 4 * 1024)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     project_id = await run_in_threadpool(
         owned_project_id, user_id, body.get("project_id") if isinstance(body, dict) else None
     )
@@ -499,9 +569,9 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-    ],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    ] + [origin.strip() for origin in os.getenv("BACKEND_ALLOWED_ORIGINS", "").split(",") if origin.strip()],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 

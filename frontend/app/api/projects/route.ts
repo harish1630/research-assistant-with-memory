@@ -1,4 +1,5 @@
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody } from "@/lib/request-security";
 
 export async function GET() {
   const auth = await getVerifiedSession();
@@ -31,12 +32,8 @@ export async function POST(request: Request) {
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Please sign in to create a project." }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
-  }
+  const body = await readJsonBody(request, 8 * 1024);
+  if (body === null) return Response.json({ error: "Request must be valid JSON under 8 KB." }, { status: 400 });
   const name = body && typeof body === "object" && "name" in body && typeof body.name === "string"
     ? body.name.trim()
     : "";
@@ -65,12 +62,8 @@ export async function PATCH(request: Request) {
   const auth = await getVerifiedSession();
   if (!auth) return Response.json({ error: "Please sign in to update a project." }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
-  }
+  const body = await readJsonBody(request, 8 * 1024);
+  if (body === null) return Response.json({ error: "Request must be valid JSON under 8 KB." }, { status: 400 });
   if (!body || typeof body !== "object") return Response.json({ error: "Invalid project update." }, { status: 400 });
   const { projectId, systemMessage } = body as Record<string, unknown>;
   if (typeof projectId !== "string" || typeof systemMessage !== "string" || systemMessage.length > 4000) {

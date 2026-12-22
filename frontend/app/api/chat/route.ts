@@ -1,5 +1,6 @@
 import { proxyToBackend } from "@/lib/backend-process";
 import { getVerifiedSession } from "@/lib/supabase/server";
+import { readJsonBody, sameOriginRequest } from "@/lib/request-security";
 
 function isMissingChatHistoryTable(code?: string): boolean {
   return ["42P01", "PGRST205"].includes(code ?? "");
@@ -7,6 +8,7 @@ function isMissingChatHistoryTable(code?: string): boolean {
 
 export async function POST(request: Request) {
   try {
+    if (!sameOriginRequest(request)) return Response.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
     const auth = await getVerifiedSession();
     if (!auth) {
       return Response.json(
@@ -15,12 +17,8 @@ export async function POST(request: Request) {
       );
     }
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return Response.json({ error: "Invalid JSON body." }, { status: 400 });
-    }
+    const body = await readJsonBody(request, 24 * 1024);
+    if (body === null) return Response.json({ error: "Request must be valid JSON under 24 KB." }, { status: 400 });
 
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return Response.json({ error: "Invalid request body." }, { status: 400 });
@@ -33,6 +31,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (requestBody.question.length > 12000) return Response.json({ error: "Questions must be 12,000 characters or fewer." }, { status: 400 });
     if (typeof requestBody.project_id !== "string") {
       return Response.json({ error: "Select a project first." }, { status: 400 });
     }
