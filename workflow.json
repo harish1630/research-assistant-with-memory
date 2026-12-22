@@ -1,0 +1,110 @@
+{
+  "name": "ANALYZER - Authenticated URL Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "add-url",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a11d4d0e-3f4a-4b88-9a4b-6f9e2f85e101",
+      "name": "Receive URL Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b6d97e2a-5c7e-4e8e-b3ef-9234a1b9c202"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_BACKEND_HOST/automation/ingest",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_USER_ACCESS_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { project_id: $json.body.project_id, url: $json.body.url } }}",
+        "options": {
+          "timeout": 600000,
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "neverError": true,
+              "includeResponseHeadersAndStatus": true
+            }
+          }
+        }
+      },
+      "id": "c7f19f12-84aa-4d40-a11d-8d97c4c90303",
+      "name": "Ingest URL to Project",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "d8e20a34-9b51-4e77-b84c-2a4f5e890404",
+      "name": "Return Ingestion Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive URL Webhook": {
+      "main": [
+        [
+          {
+            "node": "Ingest URL to Project",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest URL to Project": {
+      "main": [
+        [
+          {
+            "node": "Return Ingestion Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "e9f31b45-1c23-4d45-9a67-8b90c1d2e305",
+  "tags": []
+}
