@@ -1,4 +1,4 @@
-import importlib.util
+import importlib
 import os
 from pathlib import Path
 import signal
@@ -11,20 +11,13 @@ import uvicorn
 BACKEND_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BACKEND_DIR.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
-BRIDGE_PATH = BACKEND_DIR / "server" / "bridge.py"
 
-# This file is also named server.py, so importing ``server.bridge`` would
-# resolve to this launcher instead of the ``server`` package directory.
+# This file is named server.py next to the backend/server/ directory, so
+# expose backend/server/ as __path__ so `uvicorn server.bridge:app --app-dir backend` works.
+__path__ = [str(BACKEND_DIR / "server")]
+
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
-
-spec = importlib.util.spec_from_file_location("research_backend_bridge", BRIDGE_PATH)
-if spec is None or spec.loader is None:
-    raise RuntimeError(f"Could not load backend bridge from {BRIDGE_PATH}")
-
-bridge = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = bridge
-spec.loader.exec_module(bridge)
 
 
 def start_frontend():
@@ -59,6 +52,7 @@ def stop_frontend(process):
 
 
 def main():
+    bridge = importlib.import_module("server.bridge")
     port = int(os.getenv("PORT", os.getenv("BACKEND_PORT", "8000")))
     frontend = start_frontend()
     print(f"Backend: http://127.0.0.1:{port}/health", flush=True)
