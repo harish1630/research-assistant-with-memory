@@ -63,7 +63,7 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
-from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from ai.claude_client import generate_answer, stream_answer
@@ -84,7 +84,10 @@ from reports.pdf_export import generate_pdf
 
 def _health_check():
     client = get_supabase_client()
-    return {"status": "ok", "supabase": client is not None}
+    if client is None:
+        raise RuntimeError("Supabase client is not configured.")
+    client.table("projects").select("id").limit(1).execute()
+    return {"status": "ok", "supabase": "connected"}
 
 
 async def authenticated_user_id(request):
@@ -320,8 +323,48 @@ async def health(request):
     try:
         payload = await run_in_threadpool(_health_check)
         return JSONResponse(payload)
-    except Exception as exc:
-        return JSONResponse({"status": "error", "error": str(exc)}, status_code=500)
+    except Exception:
+        return JSONResponse(
+            {"status": "error", "supabase": "unavailable"},
+            status_code=503,
+        )
+
+
+async def api_docs(request):
+    return HTMLResponse(
+        """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Research Assistant API</title>
+  <style>
+    body { max-width: 900px; margin: 40px auto; padding: 0 20px; font: 16px/1.5 system-ui, sans-serif; color: #172033; }
+    h1, h2 { line-height: 1.2; } code { background: #eef2f7; padding: 2px 5px; border-radius: 4px; }
+    pre { overflow-x: auto; padding: 14px; background: #101827; color: #f4f7fb; border-radius: 8px; }
+    li { margin: 14px 0; } .method { display: inline-block; min-width: 48px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Research Assistant API</h1>
+  <p>Backend API reference. The frontend is available separately at <code>http://localhost:3000</code>.</p>
+  <h2>Health</h2>
+  <ul><li><span class="method">GET</span> <code>/health</code> checks the backend and Supabase connection.</li></ul>
+  <h2>Authenticated endpoints</h2>
+  <p>Send <code>Authorization: Bearer &lt;Supabase access token&gt;</code> and <code>Content-Type: application/json</code>.</p>
+  <ul>
+    <li><span class="method">GET</span> <code>/sources?project_id=&lt;uuid&gt;</code> lists a project's sources.</li>
+    <li><span class="method">POST</span> <code>/sources</code> ingests a source. Body: <code>{"project_id":"&lt;uuid&gt;","url":"https://example.com"}</code>.</li>
+    <li><span class="method">POST</span> <code>/automation/ingest</code> ingests a source for automation. Uses the same body as <code>/sources</code>.</li>
+    <li><span class="method">POST</span> <code>/chat</code> asks a project question. Body: <code>{"project_id":"&lt;uuid&gt;","question":"Your question","match_count":5}</code>. Add <code>"stream":true</code> for streamed output.</li>
+    <li><span class="method">POST</span> <code>/export/pdf</code> exports project chat history. Body: <code>{"project_id":"&lt;uuid&gt;"}</code>.</li>
+  </ul>
+  <h2>Example health response</h2>
+  <pre>{"status":"ok","supabase":"connected"}</pre>
+</body>
+</html>""",
+        media_type="text/html",
+    )
 
 
 async def sources_endpoint(request):
@@ -556,6 +599,8 @@ async def export_pdf_endpoint(request):
 
 app = Starlette(
     routes=[
+        Route("/", api_docs, methods=["GET"]),
+        Route("/docs", api_docs, methods=["GET"]),
         Route("/health", health, methods=["GET"]),
         Route("/sources", sources_endpoint, methods=["GET", "POST"]),
         Route("/automation/ingest", automation_ingest_endpoint, methods=["POST"]),

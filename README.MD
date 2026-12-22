@@ -143,18 +143,6 @@ Trigger automated ingestion into any owned project using `POST /automation/inges
 > - **n8n Cloud** cannot reach `127.0.0.1:8000` — expose the backend over HTTPS in production.
 > - [`Research Assistant - URL Ingestion.json`](Research%20Assistant%20-%20URL%20Ingestion.json) is kept only as a legacy workflow export.
 
-## Deploy the Backend to Render
-
-The repository includes [`render.yaml`](render.yaml) for the Starlette API service.
-
-1. Push this repository to GitHub, GitLab, or Bitbucket.
-2. In Render, choose **New → Blueprint**, connect the repository, and deploy the Blueprint. Render will ask for `SUPABASE_URL`, `SUPABASE_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`.
-3. Use your Supabase project URL and its service-role/secret key for the backend values. Keep the key in Render's environment settings; do not put it in the repository.
-4. After deployment, check `https://YOUR_BACKEND_HOST/health`. A healthy response is `{"status":"ok","supabase":true}`.
-5. Set `BACKEND_API_URL=https://YOUR_BACKEND_HOST` in the frontend hosting service's environment settings, then redeploy the frontend. The frontend's Next.js API routes proxy requests to this backend.
-
-The backend's health check is configured as `/health`. The API binds to Render's `$PORT` on `0.0.0.0`.
-
 ---
 
 ## Folder Structure
@@ -207,8 +195,8 @@ npm ci --prefix frontend
 Copy-Item .env.example .env
 Copy-Item frontend\.env.example frontend\.env.local
 
-# 4. Start development (auto-starts Python bridge on 127.0.0.1:8000)
-npm run dev
+# 4. Start the backend and frontend together in one terminal
+python server.py
 
 # 5. Lint, build, and run production
 npm run lint
@@ -219,4 +207,17 @@ npm run start
 python -m py_compile backend\server\bridge.py backend\ai\claude_client.py backend\ai\embeddings.py backend\ingestion\scraper.py backend\ingestion\chunker.py
 ```
 
-Open **http://localhost:3000** in your browser.
+Open **http://localhost:3000** in your browser. The API health endpoint is
+**http://127.0.0.1:8000/health**; the frontend health proxy is
+**http://localhost:3000/api/health**. Press **Ctrl+C** to stop both services.
+
+The `backend/server.py` launcher starts both services. To start them in
+separate terminals from the project root:
+
+```powershell
+# Terminal 1
+python -m uvicorn server.bridge:app --app-dir backend --host 127.0.0.1 --port 8000
+
+# Terminal 2
+npm run dev
+```
